@@ -1,0 +1,142 @@
+package com.appgate.blocker
+
+import android.accessibilityservice.AccessibilityService
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.os.SystemClock
+import android.provider.Settings
+import android.text.TextUtils
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+
+class AppBlockerService : AccessibilityService() {
+
+    private lateinit var store: BlockedAppsStore
+
+    @Volatile
+    private var activeBlockedPackages: Set<String> = emptySet()
+
+    @Volatile
+    private var masterEnabled: Boolean = true
+
+    @Volatile
+    private var blockMode: BlockMode = BlockMode.HOME_LAUNCHER
+
+    @Volatile
+    private var defaultLauncherPackage: String? = null
+
+    private var lastBlockedPackage: String? = null
+    private var lastBlockTimestamp: Long = 0L
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        reloadConfig()
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        store = BlockedAppsStore(this)
+        store.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+        reloadConfig()
+    }
+
+    override fun onDestroy() {
+        if (::store.isInitialized) {
+            store.prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+        }
+        super.onDestroy()
+    }
+
+    private fun reloadConfig() {
+        masterEnabled = store.isMasterEnabled
+        blockMode = store.blockMode
+        activeBlockedPackages = store.getActiveBlockedPackages()
+        defaultLauncherPackage = BlockedAppsStore.getDefaultLauncherPackage(this)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null || !masterEnabled || activeBlockedPackages.isEmpty()) return
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString() ?: return
+                checkAndBlock(pkg)
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                // Helps catch app switches coming from the Recents overview on some OEM skins
+                val activeWindowPkg = windows
+                    ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+                    ?.root
+                    ?.packageName
+                    ?.toString()
+                if (activeWindowPkg != null) {
+                    checkAndBlock(activeWindowPkg)
+                }
+            }
+        }
+    }
+
+    private fun checkAndBlock(pkg: String) {
+        // Never block AppGate itself, system UI, or the default system launcher
+        if (pkg == packageName || pkg == SYSTEM_UI_PACKAGE) return
+        if (defaultLauncherPackage != null && pkg == defaultLauncherPackage) return
+        if (!activeBlockedPackages.contains(pkg)) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (pkg == lastBlockedPackage && (now - lastBlockTimestamp) < BLOCK_COOLDOWN_MS) {
+            return
+        }
+        lastBlockedPackage = pkg
+        lastBlockTimestamp = now
+
+        when (blockMode) {
+            BlockMode.HOME_LAUNCHER -> {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                BlockedAppsStore.openHomeLauncher(this)
+            }
+            BlockMode.BLOCK_SCREEN -> {
+                val intent = Intent(this, BlockedActivity::class.java).apply {
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                    )
+                    putExtra(BlockedActivity.EXTRA_BLOCKED_PACKAGE, pkg)
+                }
+                startActivity(intent)
+            }
+            BlockMode.BACK_ACTION -> {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+        }
+    }
+
+    override fun onInterrupt() {
+        // No-op
+    }
+
+    companion object {
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+        private const val BLOCK_COOLDOWN_MS = 350L
+
+        fun isServiceEnabled(context: Context): Boolean {
+            val expected = ComponentName(context, AppBlockerService::class.java)
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+
+            val splitter = TextUtils.SimpleStringSplitter(':')
+            splitter.setString(enabledServices)
+            while (splitter.hasNext()) {
+                val componentNameString = splitter.next()
+                val enabled = ComponentName.unflattenFromString(componentNameString)
+                if (enabled != null && enabled == expected) {
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}

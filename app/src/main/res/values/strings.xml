@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AppGate</string>
+    <string name="accessibility_service_label">AppGate App Blocker</string>
+    <string name="accessibility_service_description">Detects when a blocked app comes to the foreground (including from Recents) and redirects you using your selected block mode (such as the default system launcher). AppGate does not read screen text or collect any data.</string>
+
+    <string name="status_active">Service Active</string>
+    <string name="status_active_sub">Monitoring blocked apps, including launches from Recents.</string>
+    <string name="status_inactive">Service Disabled</string>
+    <string name="status_inactive_sub">Enable AppGate in Accessibility Settings to start blocking apps.</string>
+    <string name="enable_service">Open Accessibility Settings</string>
+    <string name="manage_service">Manage Service</string>
+
+    <string name="protection_enabled">Protection enabled</string>
+    <string name="block_mode_title">Block Action</string>
+    <string name="mode_home_launcher">System Launcher</string>
+    <string name="mode_block_screen">Block Screen</string>
+    <string name="mode_back_action">Press Back</string>
+    <string name="mode_home_hint">When a blocked app opens (even from Recents), AppGate immediately switches to your default system launcher.</string>
+    <string name="mode_screen_hint">Shows a fullscreen "App Blocked" screen with a button to return to the system launcher.</string>
+    <string name="mode_back_hint">Performs a system Back gesture to dismiss the blocked app window.</string>
+
+    <string name="add_package_title">Add Package Name</string>
+    <string name="add_package_hint">e.g. com.instagram.android</string>
+    <string name="add_button">Add</string>
+    <string name="browse_apps">Browse All Installed Apps</string>
+    <string name="browse_apps_title">Installed Apps</string>
+    <string name="search_apps_hint">Search app name or package...</string>
+    <string name="show_system_apps">Include system apps</string>
+
+    <string name="blocked_list_title">Blocked Packages (%1$d)</string>
+    <string name="empty_blocked">No apps blocked yet.\nAdd a package name above or browse installed apps.</string>
+    <string name="not_installed">Not installed</string>
+
+    <string name="blocked_screen_title">App Blocked</string>
+    <string name="blocked_screen_message">%1$s is blocked by AppGate.</string>
+    <string name="go_home">Go to Home Screen</string>
+
+    <string name="error_invalid_package">Enter a valid package name (e.g. com.example.app)</string>
+    <string name="error_self_package">You cannot block AppGate itself.</string>
+    <string name="error_launcher_package">You cannot block your default launcher.</string>
+    <string name="added_package">Added %1$s</string>
+    <string name="removed_package">Removed %1$s</string>
+    <string name="already_blocked">%1$s is already in the list</string>
+</resources>
