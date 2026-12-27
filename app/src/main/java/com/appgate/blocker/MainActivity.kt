@@ -1,6 +1,8 @@
 package com.appgate.blocker
 
 import android.app.AlertDialog
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -124,6 +126,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.switchPreventUninstall.setOnClickListener {
+            toggleDeviceAdmin()
+        }
+
+        binding.switchHideIcon.setOnClickListener {
+            toggleLauncherIcon()
+        }
+
         // Restore selected block mode
         applyBlockModeSelection(store.blockMode)
 
@@ -233,6 +243,99 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.schedule_cancel, null)
             .show()
+    }
+
+    private fun getLauncherAliasComponent(): ComponentName {
+        return ComponentName(this, "$packageName.LauncherAlias")
+    }
+
+    private fun isLauncherIconHidden(): Boolean {
+        val state = packageManager.getComponentEnabledSetting(getLauncherAliasComponent())
+        return state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    }
+
+    private fun setLauncherIconHidden(hidden: Boolean) {
+        val newState = if (hidden) {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        }
+        packageManager.setComponentEnabledSetting(
+            getLauncherAliasComponent(),
+            newState,
+            PackageManager.DONT_KILL_APP
+        )
+        Toast.makeText(
+            this,
+            if (hidden) R.string.hide_icon_hidden_toast else R.string.hide_icon_shown_toast,
+            Toast.LENGTH_SHORT
+        ).show()
+        updateProtectionUI()
+    }
+
+    private fun toggleDeviceAdmin() {
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val adminComponent = AppGateDeviceAdminReceiver.getComponentName(this)
+        val isActive = dpm.isAdminActive(adminComponent)
+
+        if (isActive && store.isLockdownActive()) {
+            Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
+            updateProtectionUI()
+            return
+        }
+
+        if (!isActive) {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    getString(R.string.admin_prompt_explanation)
+                )
+            }
+            startActivity(intent)
+        } else {
+            dpm.removeActiveAdmin(adminComponent)
+            updateProtectionUI()
+        }
+    }
+
+    private fun toggleLauncherIcon() {
+        if (store.isLockdownActive()) {
+            Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
+            updateProtectionUI()
+            return
+        }
+
+        val currentlyHidden = isLauncherIconHidden()
+        if (!currentlyHidden) {
+            // Confirm before hiding so the user knows how to reopen AppGate
+            updateProtectionUI()
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.hide_icon_confirm_title)
+                .setMessage(R.string.hide_icon_confirm_msg)
+                .setNegativeButton(R.string.schedule_cancel, null)
+                .setPositiveButton(R.string.hide_icon_confirm_btn) { _, _ ->
+                    setLauncherIconHidden(true)
+                }
+                .show()
+        } else {
+            setLauncherIconHidden(false)
+        }
+    }
+
+    private fun updateProtectionUI() {
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        val adminActive = dpm.isAdminActive(AppGateDeviceAdminReceiver.getComponentName(this))
+        val iconHidden = isLauncherIconHidden()
+        val locked = store.isLockdownActive()
+
+        binding.switchPreventUninstall.isChecked = adminActive
+        binding.tvAdminSubtitle.setText(if (adminActive) R.string.admin_on_sub else R.string.admin_off_sub)
+        binding.switchPreventUninstall.isEnabled = !(locked && adminActive)
+
+        binding.switchHideIcon.isChecked = iconHidden
+        binding.tvHideIconSubtitle.setText(if (iconHidden) R.string.hide_icon_on_sub else R.string.hide_icon_off_sub)
+        binding.switchHideIcon.isEnabled = !locked
     }
 
     private fun showEnableLockdownDialog() {
@@ -371,6 +474,7 @@ class MainActivity : AppCompatActivity() {
                 binding.btnLockdownAction.isEnabled = true
             }
         }
+        updateProtectionUI()
     }
 
     private fun addManualPackage() {

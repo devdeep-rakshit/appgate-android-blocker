@@ -16,6 +16,25 @@
     <string name="keep_alive_battery_btn">Disable Battery Optimization</string>
     <string name="keep_alive_app_info_btn">Open App Info</string>
 
+    <string name="protection_tools_title">App Protection</string>
+    <string name="admin_label">Prevent Uninstall (Device Admin)</string>
+    <string name="admin_on_sub">Protected — Android blocks uninstalling AppGate.</string>
+    <string name="admin_off_sub">Enable Device Admin to block deleting AppGate.</string>
+    <string name="admin_description">Prevents AppGate from being uninstalled accidentally or without disabling admin first.</string>
+    <string name="admin_enabled_toast">Uninstall protection enabled</string>
+    <string name="admin_disabled_toast">Uninstall protection disabled</string>
+    <string name="admin_disable_warning">Disabling Device Admin will allow AppGate to be uninstalled.</string>
+    <string name="admin_prompt_explanation">Enable Device Admin to prevent AppGate from being deleted or uninstalled.</string>
+
+    <string name="hide_icon_label">Hide from App Drawer</string>
+    <string name="hide_icon_on_sub">Hidden from launcher. Reopen via Accessibility settings.</string>
+    <string name="hide_icon_off_sub">Visible in your launcher and app drawer.</string>
+    <string name="hide_icon_confirm_title">Hide AppGate Icon?</string>
+    <string name="hide_icon_confirm_msg">AppGate will disappear from your home screen and app drawer.\n\nTo reopen AppGate anytime:\nSettings → Accessibility → AppGate App Blocker → More AppGate App Blocker settings</string>
+    <string name="hide_icon_confirm_btn">Hide Icon</string>
+    <string name="hide_icon_hidden_toast">Icon hidden from launcher</string>
+    <string name="hide_icon_shown_toast">Icon restored to launcher</string>
+
     <string name="protection_enabled">Protection enabled</string>
     <string name="toggle_theme">Toggle dark mode</string>
     <string name="theme_mode_title">Appearance</string>
