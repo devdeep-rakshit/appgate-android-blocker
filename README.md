@@ -22,7 +22,7 @@ AppGate uses an Android `AccessibilityService` listening to `TYPE_WINDOW_STATE_C
 
 ## Setup on Android
 
-1. Build or download `app-debug.apk` (available from the **Actions** tab artifacts after pushing, or built locally).
+1. Download [`apk/AppGate-debug.apk`](apk/AppGate-debug.apk) directly from this repository (or grab the latest `appgate-debug-apk` artifact from the **Actions** tab).
 2. Install the APK on your Android device (Android 8.0 / API 26 or newer).
 3. Open **AppGate** and tap **Open Accessibility Settings**.
 4. Find **AppGate App Blocker** and turn it **On**.
