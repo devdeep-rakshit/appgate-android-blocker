@@ -33,6 +33,7 @@ class AppBlockerService : AccessibilityService() {
 
     private var lastBlockedPackage: String? = null
     private var lastBlockTimestamp: Long = 0L
+    private var lastWindowsCheckTimestamp: Long = 0L
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         reloadConfig()
@@ -43,6 +44,9 @@ class AppBlockerService : AccessibilityService() {
         store = BlockedAppsStore(this)
         store.prefs.registerOnSharedPreferenceChangeListener(prefsListener)
         reloadConfig()
+        if (masterEnabled) {
+            KeepAliveService.start(this)
+        }
     }
 
     override fun onDestroy() {
@@ -70,6 +74,10 @@ class AppBlockerService : AccessibilityService() {
                     checkAndBlock(pkg)
                 }
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastWindowsCheckTimestamp < WINDOWS_CHECK_THROTTLE_MS) return
+                    lastWindowsCheckTimestamp = now
+
                     val activeWindow = windows
                         ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
                     val root = activeWindow?.root
@@ -149,6 +157,7 @@ class AppBlockerService : AccessibilityService() {
     companion object {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val BLOCK_COOLDOWN_MS = 350L
+        private const val WINDOWS_CHECK_THROTTLE_MS = 400L
 
         fun isServiceEnabled(context: Context): Boolean {
             val expected = ComponentName(context, AppBlockerService::class.java)

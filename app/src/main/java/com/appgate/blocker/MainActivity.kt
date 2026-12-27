@@ -49,6 +49,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (store.isMasterEnabled) {
+            KeepAliveService.start(this)
+        } else {
+            KeepAliveService.stop(this)
+        }
         updateServiceStatus()
         updateLockdownUI()
         refreshBlockedList()
@@ -98,6 +103,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             store.isMasterEnabled = isChecked
+            if (isChecked) KeepAliveService.start(this) else KeepAliveService.stop(this)
         }
 
         binding.btnAccessibilitySettings.setOnClickListener {
