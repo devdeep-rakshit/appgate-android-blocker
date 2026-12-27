@@ -4,7 +4,9 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
 import android.view.LayoutInflater
@@ -104,6 +106,10 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
+        binding.btnKeepAlive.setOnClickListener {
+            showKeepAliveDialog()
+        }
+
         binding.btnLockdownAction.setOnClickListener {
             when (store.lockdownType) {
                 LockdownType.NONE -> showEnableLockdownDialog()
@@ -191,6 +197,39 @@ class MainActivity : AppCompatActivity() {
                 store.themeMode = selected
                 AppCompatDelegate.setDefaultNightMode(selected.nightMode)
                 dialog.dismiss()
+            }
+            .setNegativeButton(R.string.schedule_cancel, null)
+            .show()
+    }
+
+    private fun showKeepAliveDialog() {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        val alreadyIgnoring = pm.isIgnoringBatteryOptimizations(packageName)
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.keep_alive_title)
+            .setMessage(R.string.keep_alive_message)
+            .setPositiveButton(R.string.keep_alive_battery_btn) { _, _ ->
+                if (!alreadyIgnoring) {
+                    try {
+                        val intent = Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                        startActivity(intent)
+                    } catch (_: Exception) {
+                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                } else {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+            .setNeutralButton(R.string.keep_alive_app_info_btn) { _, _ ->
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
             }
             .setNegativeButton(R.string.schedule_cancel, null)
             .show()

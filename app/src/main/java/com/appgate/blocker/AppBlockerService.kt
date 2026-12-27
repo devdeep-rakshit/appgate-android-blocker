@@ -63,21 +63,28 @@ class AppBlockerService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null || !masterEnabled) return
 
-        when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                val pkg = event.packageName?.toString() ?: return
-                checkAndBlock(pkg)
-            }
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                val activeWindowPkg = windows
-                    ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-                    ?.root
-                    ?.packageName
-                    ?.toString()
-                if (activeWindowPkg != null) {
-                    checkAndBlock(activeWindowPkg)
+        try {
+            when (event.eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                    val pkg = event.packageName?.toString() ?: return
+                    checkAndBlock(pkg)
+                }
+                AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                    val activeWindow = windows
+                        ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
+                    val root = activeWindow?.root
+                    val activeWindowPkg = root?.packageName?.toString()
+                    @Suppress("DEPRECATION")
+                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                        root?.recycle()
+                    }
+                    if (activeWindowPkg != null) {
+                        checkAndBlock(activeWindowPkg)
+                    }
                 }
             }
+        } catch (_: Throwable) {
+            // Avoid crashing the AccessibilityService on OEM-specific window quirks
         }
     }
 
@@ -109,25 +116,29 @@ class AppBlockerService : AccessibilityService() {
         lastBlockedPackage = pkg
         lastBlockTimestamp = now
 
-        when (blockMode) {
-            BlockMode.HOME_LAUNCHER -> {
-                performGlobalAction(GLOBAL_ACTION_HOME)
-                BlockedAppsStore.openHomeLauncher(this)
-            }
-            BlockMode.BLOCK_SCREEN -> {
-                val intent = Intent(this, BlockedActivity::class.java).apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                            Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                    )
-                    putExtra(BlockedActivity.EXTRA_BLOCKED_PACKAGE, pkg)
+        try {
+            when (blockMode) {
+                BlockMode.HOME_LAUNCHER -> {
+                    performGlobalAction(GLOBAL_ACTION_HOME)
+                    BlockedAppsStore.openHomeLauncher(this)
                 }
-                startActivity(intent)
+                BlockMode.BLOCK_SCREEN -> {
+                    val intent = Intent(this, BlockedActivity::class.java).apply {
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                        )
+                        putExtra(BlockedActivity.EXTRA_BLOCKED_PACKAGE, pkg)
+                    }
+                    startActivity(intent)
+                }
+                BlockMode.BACK_ACTION -> {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
             }
-            BlockMode.BACK_ACTION -> {
-                performGlobalAction(GLOBAL_ACTION_BACK)
-            }
+        } catch (_: Throwable) {
+            performGlobalAction(GLOBAL_ACTION_HOME)
         }
     }
 

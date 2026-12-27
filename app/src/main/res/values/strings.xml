@@ -10,6 +10,11 @@
     <string name="status_inactive_sub">Enable AppGate in Accessibility Settings to start blocking apps.</string>
     <string name="enable_service">Open Accessibility Settings</string>
     <string name="manage_service">Manage Service</string>
+    <string name="keep_alive_button">Keep Alive (Battery)</string>
+    <string name="keep_alive_title">Stop Service Turning Off</string>
+    <string name="keep_alive_message">Some phones (Realme, OPPO, OnePlus, Xiaomi, Vivo) automatically kill background apps and turn OFF Accessibility Services.\n\nTo keep AppGate running:\n1. Battery → Allow background activity / Unrestricted\n2. App info → Auto launch → ON\n3. Lock AppGate in your Recents screen (tap ⋮ → Lock)</string>
+    <string name="keep_alive_battery_btn">Disable Battery Optimization</string>
+    <string name="keep_alive_app_info_btn">Open App Info</string>
 
     <string name="protection_enabled">Protection enabled</string>
     <string name="toggle_theme">Toggle dark mode</string>
