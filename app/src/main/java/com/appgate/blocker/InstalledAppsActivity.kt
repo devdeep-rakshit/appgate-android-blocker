@@ -41,6 +41,11 @@ class InstalledAppsActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         adapter = InstalledAppsAdapter { entry, blocked ->
+            if (store.isLockdownActive()) {
+                Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
+                applyFilter()
+                return@InstalledAppsAdapter
+            }
             if (entry.packageName == packageName) {
                 Toast.makeText(this, R.string.error_self_package, Toast.LENGTH_SHORT).show()
                 applyFilter()
@@ -116,6 +121,7 @@ class InstalledAppsActivity : AppCompatActivity() {
         val query = binding.etSearchApps.text?.toString()?.trim()?.lowercase().orEmpty()
         val includeSystem = binding.switchSystemApps.isChecked
         val blockedSet = store.getBlockedPackages()
+        val locked = store.isLockdownActive()
 
         val filtered = allApps.filter { entry ->
             val matchesSystem = includeSystem || !entry.isSystemApp
@@ -126,7 +132,7 @@ class InstalledAppsActivity : AppCompatActivity() {
         }
 
         binding.tvAppCount.text = "${filtered.size} apps"
-        adapter.submitList(filtered, blockedSet)
+        adapter.submitList(filtered, blockedSet, locked)
     }
 
     data class AppEntry(
@@ -142,10 +148,12 @@ class InstalledAppsActivity : AppCompatActivity() {
 
         private var items: List<AppEntry> = emptyList()
         private var blockedSet: Set<String> = emptySet()
+        private var locked: Boolean = false
 
-        fun submitList(newItems: List<AppEntry>, newBlocked: Set<String>) {
+        fun submitList(newItems: List<AppEntry>, newBlocked: Set<String>, isLocked: Boolean) {
             items = newItems
             blockedSet = newBlocked
+            locked = isLocked
             notifyDataSetChanged()
         }
 
@@ -167,17 +175,28 @@ class InstalledAppsActivity : AppCompatActivity() {
 
                 switchBlocked.setOnCheckedChangeListener(null)
                 switchBlocked.isChecked = blockedSet.contains(entry.packageName)
+                switchBlocked.isEnabled = !locked
                 switchBlocked.setOnCheckedChangeListener { _, isChecked ->
                     onToggleBlocked(entry, isChecked)
-                    blockedSet = if (isChecked) {
-                        blockedSet + entry.packageName
-                    } else {
-                        blockedSet - entry.packageName
+                    if (!locked) {
+                        blockedSet = if (isChecked) {
+                            blockedSet + entry.packageName
+                        } else {
+                            blockedSet - entry.packageName
+                        }
                     }
                 }
 
                 root.setOnClickListener {
-                    switchBlocked.isChecked = !switchBlocked.isChecked
+                    if (locked) {
+                        Toast.makeText(
+                            holder.itemView.context,
+                            R.string.lockdown_blocked_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        switchBlocked.isChecked = !switchBlocked.isChecked
+                    }
                 }
             }
         }

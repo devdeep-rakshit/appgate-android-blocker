@@ -12,6 +12,32 @@
     <string name="manage_service">Manage Service</string>
 
     <string name="protection_enabled">Protection enabled</string>
+    <string name="toggle_theme">Toggle dark mode</string>
+    <string name="theme_mode_title">Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+
+    <string name="lockdown_title">Lockdown Mode</string>
+    <string name="lockdown_off_sub">Lock all settings so rules and toggles cannot be changed.</string>
+    <string name="lockdown_on_title">Lockdown Active</string>
+    <string name="lockdown_on_pin_sub">Settings are locked. Enter your PIN to unlock.</string>
+    <string name="lockdown_on_timer_sub">Settings are locked for %1$s.</string>
+    <string name="lockdown_enable">Enable Lockdown</string>
+    <string name="lockdown_unlock">Unlock</string>
+    <string name="lockdown_blocked_toast">Locked by Lockdown Mode</string>
+    <string name="lockdown_block_settings_label">Also block Android Settings during lockdown</string>
+    <string name="lockdown_pin_hint">Enter PIN (4–8 digits)</string>
+    <string name="lockdown_pin_confirm_hint">Confirm PIN</string>
+    <string name="lockdown_pin_invalid">PIN must be 4 to 8 digits</string>
+    <string name="lockdown_pin_mismatch">PINs do not match</string>
+    <string name="lockdown_pin_wrong">Incorrect PIN</string>
+    <string name="lockdown_mode_pin">PIN Lock</string>
+    <string name="lockdown_mode_timer">Strict Timer</string>
+    <string name="lockdown_timer_expired">Lockdown timer ended</string>
+    <string name="lockdown_enabled_toast">Lockdown Mode enabled</string>
+    <string name="lockdown_disabled_toast">Lockdown Mode unlocked</string>
+
     <string name="block_mode_title">Block Action</string>
     <string name="mode_home_launcher">System Launcher</string>
     <string name="mode_block_screen">Block Screen</string>
@@ -31,6 +57,26 @@
     <string name="blocked_list_title">Blocked Packages (%1$d)</string>
     <string name="empty_blocked">No apps blocked yet.\nAdd a package name above or browse installed apps.</string>
     <string name="not_installed">Not installed</string>
+
+    <string name="schedule_title">App Schedule</string>
+    <string name="schedule_subtitle">Add multiple time windows. Combine "Allowed Only" and "Not Allowed" rules for parental control.</string>
+    <string name="schedule_add_rule">+ Add Time Rule</string>
+    <string name="schedule_empty">No time rules yet.\nThis app is currently always blocked.</string>
+    <string name="schedule_rule_allow">Allowed Only</string>
+    <string name="schedule_rule_block">Not Allowed</string>
+    <string name="schedule_start_time">Start</string>
+    <string name="schedule_end_time">End</string>
+    <string name="schedule_days_label">Days</string>
+    <string name="schedule_save">Save Rule</string>
+    <string name="schedule_cancel">Cancel</string>
+    <string name="schedule_select_day">Select at least one day</string>
+    <string name="schedule_always_blocked">Always blocked</string>
+    <string name="schedule_paused">Paused</string>
+    <string name="schedule_status_blocked_now">Blocked now</string>
+    <string name="schedule_status_allowed_now">Allowed now</string>
+    <string name="schedule_button">Schedule</string>
+    <string name="schedule_rules_count">%1$d rule(s)</string>
+    <string name="schedule_hint_how">• Only "Not Allowed" rules: blocked during those times, allowed otherwise.\n• Only "Allowed Only" rules: allowed during those times, blocked otherwise.\n• Both: "Not Allowed" overrides "Allowed Only"; outside both is blocked.</string>
 
     <string name="blocked_screen_title">App Blocked</string>
     <string name="blocked_screen_message">%1$s is blocked by AppGate.</string>

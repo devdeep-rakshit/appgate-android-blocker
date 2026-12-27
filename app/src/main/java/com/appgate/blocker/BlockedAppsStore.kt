@@ -5,6 +5,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.util.Calendar
+import java.util.Locale
+import java.util.UUID
 
 enum class BlockMode(val key: String) {
     HOME_LAUNCHER("home_launcher"),
@@ -14,6 +21,148 @@ enum class BlockMode(val key: String) {
     companion object {
         fun fromKey(key: String?): BlockMode {
             return entries.firstOrNull { it.key == key } ?: HOME_LAUNCHER
+        }
+    }
+}
+
+enum class ThemeMode(val key: String, val nightMode: Int) {
+    SYSTEM("system", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM),
+    LIGHT("light", AppCompatDelegate.MODE_NIGHT_NO),
+    DARK("dark", AppCompatDelegate.MODE_NIGHT_YES);
+
+    companion object {
+        fun fromKey(key: String?): ThemeMode {
+            return entries.firstOrNull { it.key == key } ?: SYSTEM
+        }
+    }
+}
+
+enum class LockdownType(val key: String) {
+    NONE("none"),
+    PIN("pin"),
+    TIMER("timer");
+
+    companion object {
+        fun fromKey(key: String?): LockdownType {
+            return entries.firstOrNull { it.key == key } ?: NONE
+        }
+    }
+}
+
+enum class ScheduleRuleType(val key: String) {
+    ALLOW("allow"),
+    BLOCK("block");
+
+    companion object {
+        fun fromKey(key: String?): ScheduleRuleType {
+            return entries.firstOrNull { it.key == key } ?: BLOCK
+        }
+    }
+}
+
+data class TimeWindowRule(
+    val id: String = UUID.randomUUID().toString(),
+    val type: ScheduleRuleType,
+    val startMinutes: Int,
+    val endMinutes: Int,
+    val days: Set<Int> = ALL_DAYS,
+    val enabled: Boolean = true
+) {
+    fun matches(calendar: Calendar): Boolean {
+        if (!enabled || days.isEmpty()) return false
+        val currentMin = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+        val currentDay = calendar.get(Calendar.DAY_OF_WEEK)
+        val prevDay = if (currentDay == Calendar.SUNDAY) Calendar.SATURDAY else currentDay - 1
+
+        return when {
+            startMinutes == endMinutes -> currentDay in days
+            startMinutes < endMinutes -> currentDay in days && currentMin in startMinutes until endMinutes
+            else -> {
+                // Overnight window (e.g. 22:00 – 06:00)
+                (currentDay in days && currentMin >= startMinutes) ||
+                    (prevDay in days && currentMin < endMinutes)
+            }
+        }
+    }
+
+    fun formatTimeRange(): String {
+        return "${formatMinutes(startMinutes)} – ${formatMinutes(endMinutes)}"
+    }
+
+    fun formatDaysSummary(): String {
+        if (days.size == 7) return "Every day"
+        val weekdays = setOf(
+            Calendar.MONDAY,
+            Calendar.TUESDAY,
+            Calendar.WEDNESDAY,
+            Calendar.THURSDAY,
+            Calendar.FRIDAY
+        )
+        val weekends = setOf(Calendar.SATURDAY, Calendar.SUNDAY)
+        if (days == weekdays) return "Mon–Fri"
+        if (days == weekends) return "Sat–Sun"
+
+        val ordered = listOf(
+            Calendar.MONDAY to "Mon",
+            Calendar.TUESDAY to "Tue",
+            Calendar.WEDNESDAY to "Wed",
+            Calendar.THURSDAY to "Thu",
+            Calendar.FRIDAY to "Fri",
+            Calendar.SATURDAY to "Sat",
+            Calendar.SUNDAY to "Sun"
+        )
+        return ordered.filter { it.first in days }.joinToString(", ") { it.second }
+    }
+
+    fun toJson(): JSONObject {
+        val daysArr = JSONArray()
+        days.sorted().forEach { daysArr.put(it) }
+        return JSONObject().apply {
+            put("id", id)
+            put("type", type.key)
+            put("startMinutes", startMinutes)
+            put("endMinutes", endMinutes)
+            put("days", daysArr)
+            put("enabled", enabled)
+        }
+    }
+
+    companion object {
+        val ALL_DAYS: Set<Int> = setOf(
+            Calendar.SUNDAY,
+            Calendar.MONDAY,
+            Calendar.TUESDAY,
+            Calendar.WEDNESDAY,
+            Calendar.THURSDAY,
+            Calendar.FRIDAY,
+            Calendar.SATURDAY
+        )
+
+        fun formatMinutes(totalMinutes: Int): String {
+            val h = (totalMinutes / 60) % 24
+            val m = totalMinutes % 60
+            return String.format(Locale.getDefault(), "%02d:%02d", h, m)
+        }
+
+        fun fromJson(obj: JSONObject): TimeWindowRule {
+            val daysSet = mutableSetOf<Int>()
+            val daysArr = obj.optJSONArray("days")
+            if (daysArr != null) {
+                for (i in 0 until daysArr.length()) {
+                    daysSet.add(daysArr.optInt(i))
+                }
+            }
+            if (daysSet.isEmpty()) {
+                daysSet.addAll(ALL_DAYS)
+            }
+            return TimeWindowRule(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                type = ScheduleRuleType.fromKey(obj.optString("type")),
+                startMinutes = obj.optInt("startMinutes", 9 * 60).coerceIn(0, 1439),
+                endMinutes = obj.optInt("endMinutes", 17 * 60).coerceIn(0, 1439),
+                days = daysSet,
+                enabled = obj.optBoolean("enabled", true)
+            )
         }
     }
 }
@@ -35,6 +184,92 @@ class BlockedAppsStore(context: Context) {
         set(value) {
             prefs.edit().putString(KEY_BLOCK_MODE, value.key).apply()
         }
+
+    var themeMode: ThemeMode
+        get() = ThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.key))
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value.key).apply()
+        }
+
+    // --- Lockdown Mode ---
+
+    val lockdownType: LockdownType
+        get() {
+            val type = LockdownType.fromKey(prefs.getString(KEY_LOCKDOWN_TYPE, LockdownType.NONE.key))
+            if (type == LockdownType.TIMER && System.currentTimeMillis() >= lockdownUntilMillis) {
+                clearLockdown()
+                return LockdownType.NONE
+            }
+            return type
+        }
+
+    val lockdownUntilMillis: Long
+        get() = prefs.getLong(KEY_LOCKDOWN_UNTIL, 0L)
+
+    val lockdownBlockSettings: Boolean
+        get() = prefs.getBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, false)
+
+    fun isLockdownActive(): Boolean {
+        return lockdownType != LockdownType.NONE
+    }
+
+    fun getLockdownRemainingMillis(): Long {
+        if (lockdownType != LockdownType.TIMER) return 0L
+        return (lockdownUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+
+    fun formatRemainingLockdown(): String {
+        val remaining = getLockdownRemainingMillis()
+        val totalMinutes = ((remaining + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return when {
+            hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+            hours > 0 -> "${hours}h"
+            else -> "${minutes}m"
+        }
+    }
+
+    fun enablePinLockdown(pin: String, blockSettings: Boolean) {
+        prefs.edit()
+            .putString(KEY_LOCKDOWN_TYPE, LockdownType.PIN.key)
+            .putString(KEY_LOCKDOWN_PIN_HASH, hashPin(pin))
+            .putLong(KEY_LOCKDOWN_UNTIL, 0L)
+            .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, blockSettings)
+            .putBoolean(KEY_MASTER_ENABLED, true)
+            .apply()
+    }
+
+    fun enableTimerLockdown(durationMillis: Long, blockSettings: Boolean) {
+        val until = System.currentTimeMillis() + durationMillis
+        prefs.edit()
+            .putString(KEY_LOCKDOWN_TYPE, LockdownType.TIMER.key)
+            .putLong(KEY_LOCKDOWN_UNTIL, until)
+            .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, blockSettings)
+            .putBoolean(KEY_MASTER_ENABLED, true)
+            .apply()
+    }
+
+    fun unlockWithPin(pin: String): Boolean {
+        if (lockdownType != LockdownType.PIN) return false
+        val savedHash = prefs.getString(KEY_LOCKDOWN_PIN_HASH, null) ?: return false
+        return if (savedHash == hashPin(pin)) {
+            clearLockdown()
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun clearLockdown() {
+        prefs.edit()
+            .putString(KEY_LOCKDOWN_TYPE, LockdownType.NONE.key)
+            .putLong(KEY_LOCKDOWN_UNTIL, 0L)
+            .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, false)
+            .apply()
+    }
+
+    // --- Blocked Packages ---
 
     fun getBlockedPackages(): Set<String> {
         return prefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
@@ -74,9 +309,14 @@ class BlockedAppsStore(context: Context) {
         val updatedPaused = getPausedPackages().toMutableSet()
         updatedBlocked.remove(packageName)
         updatedPaused.remove(packageName)
+
+        val allSchedules = loadAllSchedulesJson()
+        allSchedules.remove(packageName)
+
         prefs.edit()
             .putStringSet(KEY_BLOCKED_PACKAGES, updatedBlocked)
             .putStringSet(KEY_PAUSED_PACKAGES, updatedPaused)
+            .putString(KEY_APP_SCHEDULES, allSchedules.toString())
             .apply()
     }
 
@@ -90,12 +330,90 @@ class BlockedAppsStore(context: Context) {
         prefs.edit().putStringSet(KEY_PAUSED_PACKAGES, updatedPaused).apply()
     }
 
+    // --- Per-App Time Schedules ---
+
+    private fun loadAllSchedulesJson(): JSONObject {
+        val raw = prefs.getString(KEY_APP_SCHEDULES, null) ?: return JSONObject()
+        return try {
+            JSONObject(raw)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+    }
+
+    fun getAllSchedules(): Map<String, List<TimeWindowRule>> {
+        val root = loadAllSchedulesJson()
+        val map = mutableMapOf<String, List<TimeWindowRule>>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val pkg = keys.next()
+            val arr = root.optJSONArray(pkg) ?: continue
+            val list = mutableListOf<TimeWindowRule>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                list.add(TimeWindowRule.fromJson(obj))
+            }
+            map[pkg] = list
+        }
+        return map
+    }
+
+    fun getRulesForPackage(packageName: String): List<TimeWindowRule> {
+        val root = loadAllSchedulesJson()
+        val arr = root.optJSONArray(packageName) ?: return emptyList()
+        val list = mutableListOf<TimeWindowRule>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            list.add(TimeWindowRule.fromJson(obj))
+        }
+        return list.sortedWith(compareBy({ it.startMinutes }, { it.endMinutes }))
+    }
+
+    fun saveRulesForPackage(packageName: String, rules: List<TimeWindowRule>) {
+        val root = loadAllSchedulesJson()
+        if (rules.isEmpty()) {
+            root.remove(packageName)
+        } else {
+            val arr = JSONArray()
+            rules.forEach { arr.put(it.toJson()) }
+            root.put(packageName, arr)
+        }
+        prefs.edit().putString(KEY_APP_SCHEDULES, root.toString()).apply()
+    }
+
+    fun addRule(packageName: String, rule: TimeWindowRule) {
+        val current = getRulesForPackage(packageName).toMutableList()
+        current.add(rule)
+        saveRulesForPackage(packageName, current)
+    }
+
+    fun removeRule(packageName: String, ruleId: String) {
+        val updated = getRulesForPackage(packageName).filterNot { it.id == ruleId }
+        saveRulesForPackage(packageName, updated)
+    }
+
+    fun setRuleEnabled(packageName: String, ruleId: String, enabled: Boolean) {
+        val updated = getRulesForPackage(packageName).map {
+            if (it.id == ruleId) it.copy(enabled = enabled) else it
+        }
+        saveRulesForPackage(packageName, updated)
+    }
+
     companion object {
         const val PREFS_NAME = "appgate_prefs"
         const val KEY_MASTER_ENABLED = "master_enabled"
         const val KEY_BLOCK_MODE = "block_mode"
+        const val KEY_THEME_MODE = "theme_mode"
         const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         const val KEY_PAUSED_PACKAGES = "paused_packages"
+        const val KEY_APP_SCHEDULES = "app_schedules_json"
+
+        const val KEY_LOCKDOWN_TYPE = "lockdown_type"
+        const val KEY_LOCKDOWN_PIN_HASH = "lockdown_pin_hash"
+        const val KEY_LOCKDOWN_UNTIL = "lockdown_until"
+        const val KEY_LOCKDOWN_BLOCK_SETTINGS = "lockdown_block_settings"
+
+        const val ANDROID_SETTINGS_PACKAGE = "com.android.settings"
 
         private val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
 
@@ -103,11 +421,47 @@ class BlockedAppsStore(context: Context) {
             return PACKAGE_REGEX.matches(name.trim())
         }
 
+        /**
+         * Evaluates whether a package should be blocked right now based on its time rules.
+         * - No enabled rules -> always blocked.
+         * - Only BLOCK rules -> blocked if any matches now, otherwise allowed.
+         * - Only ALLOW rules -> allowed if any matches now, otherwise blocked.
+         * - Both ALLOW and BLOCK rules -> BLOCK rules take precedence; if none matches,
+         *   ALLOW rules grant access; outside both is blocked.
+         */
+        fun shouldBlockByRules(
+            rules: List<TimeWindowRule>,
+            now: Calendar = Calendar.getInstance()
+        ): Boolean {
+            val activeRules = rules.filter { it.enabled }
+            if (activeRules.isEmpty()) return true
+
+            val blockRules = activeRules.filter { it.type == ScheduleRuleType.BLOCK }
+            val allowRules = activeRules.filter { it.type == ScheduleRuleType.ALLOW }
+
+            if (blockRules.any { it.matches(now) }) {
+                return true
+            }
+            if (allowRules.isNotEmpty()) {
+                return allowRules.none { it.matches(now) }
+            }
+            return false
+        }
+
+        fun hashPin(pin: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("appgate_salt:$pin".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+
         fun getDefaultLauncherPackage(context: Context): String? {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             val pm = context.packageManager
             val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+                pm.resolveActivity(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )
             } else {
                 @Suppress("DEPRECATION")
                 pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)

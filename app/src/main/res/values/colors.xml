@@ -12,5 +12,11 @@
     <color name="status_active_bg">#DCFCE7</color>
     <color name="status_inactive">#DC2626</color>
     <color name="status_inactive_bg">#FEE2E2</color>
+    <color name="status_lock">#B45309</color>
+    <color name="status_lock_bg">#FEF3C7</color>
     <color name="danger">#DC2626</color>
+    <color name="badge_allow_text">#15803D</color>
+    <color name="badge_allow_bg">#DCFCE7</color>
+    <color name="badge_block_text">#B91C1C</color>
+    <color name="badge_block_bg">#FEE2E2</color>
 </resources>

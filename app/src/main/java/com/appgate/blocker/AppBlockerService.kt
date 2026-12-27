@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.text.TextUtils
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
+import java.util.Calendar
 
 class AppBlockerService : AccessibilityService() {
 
@@ -17,6 +18,9 @@ class AppBlockerService : AccessibilityService() {
 
     @Volatile
     private var activeBlockedPackages: Set<String> = emptySet()
+
+    @Volatile
+    private var appSchedules: Map<String, List<TimeWindowRule>> = emptyMap()
 
     @Volatile
     private var masterEnabled: Boolean = true
@@ -52,11 +56,12 @@ class AppBlockerService : AccessibilityService() {
         masterEnabled = store.isMasterEnabled
         blockMode = store.blockMode
         activeBlockedPackages = store.getActiveBlockedPackages()
+        appSchedules = store.getAllSchedules()
         defaultLauncherPackage = BlockedAppsStore.getDefaultLauncherPackage(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !masterEnabled || activeBlockedPackages.isEmpty()) return
+        if (event == null || !masterEnabled) return
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
@@ -64,7 +69,6 @@ class AppBlockerService : AccessibilityService() {
                 checkAndBlock(pkg)
             }
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                // Helps catch app switches coming from the Recents overview on some OEM skins
                 val activeWindowPkg = windows
                     ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
                     ?.root
@@ -81,7 +85,22 @@ class AppBlockerService : AccessibilityService() {
         // Never block AppGate itself, system UI, or the default system launcher
         if (pkg == packageName || pkg == SYSTEM_UI_PACKAGE) return
         if (defaultLauncherPackage != null && pkg == defaultLauncherPackage) return
-        if (!activeBlockedPackages.contains(pkg)) return
+
+        val lockdownBlocksSettings =
+            pkg == BlockedAppsStore.ANDROID_SETTINGS_PACKAGE &&
+                ::store.isInitialized &&
+                store.isLockdownActive() &&
+                store.lockdownBlockSettings
+
+        val shouldBlock = if (lockdownBlocksSettings) {
+            true
+        } else {
+            if (!activeBlockedPackages.contains(pkg)) return
+            val rules = appSchedules[pkg].orEmpty()
+            BlockedAppsStore.shouldBlockByRules(rules, Calendar.getInstance())
+        }
+
+        if (!shouldBlock) return
 
         val now = SystemClock.elapsedRealtime()
         if (pkg == lastBlockedPackage && (now - lastBlockTimestamp) < BLOCK_COOLDOWN_MS) {
