@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.appcompat.app.AppCompatDelegate
 import org.json.JSONArray
 import org.json.JSONObject
@@ -196,7 +198,7 @@ class BlockedAppsStore(context: Context) {
     val lockdownType: LockdownType
         get() {
             val type = LockdownType.fromKey(prefs.getString(KEY_LOCKDOWN_TYPE, LockdownType.NONE.key))
-            if (type == LockdownType.TIMER && System.currentTimeMillis() >= lockdownUntilMillis) {
+            if (type == LockdownType.TIMER && getLockdownRemainingMillisInternal() <= 0L) {
                 clearLockdown()
                 return LockdownType.NONE
             }
@@ -213,9 +215,52 @@ class BlockedAppsStore(context: Context) {
         return lockdownType != LockdownType.NONE
     }
 
+    private fun getCurrentBootCount(): Int {
+        return try {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    private fun getLockdownRemainingMillisInternal(): Long {
+        val savedDuration = prefs.getLong(KEY_LOCKDOWN_DURATION, 0L)
+        val startElapsed = prefs.getLong(KEY_LOCKDOWN_START_ELAPSED, -1L)
+        val savedBootCount = prefs.getInt(KEY_LOCKDOWN_BOOT_COUNT, -1)
+        val currentBootCount = getCurrentBootCount()
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        // Legacy fallback if upgrading from an older version without monotonic fields
+        if (savedDuration <= 0L || startElapsed < 0L) {
+            return (lockdownUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        }
+
+        val sameBoot = (savedBootCount == -1 && nowElapsed >= startElapsed) ||
+            (savedBootCount != -1 && savedBootCount == currentBootCount && nowElapsed >= startElapsed)
+
+        if (sameBoot) {
+            val elapsed = (nowElapsed - startElapsed).coerceAtLeast(0L)
+            return (savedDuration - elapsed).coerceAtLeast(0L)
+        }
+
+        // Phone rebooted: re-anchor to the new boot using the previously stored wall-clock target
+        val wallRemaining = (lockdownUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (wallRemaining > 0L) {
+            val clampedRemaining = wallRemaining.coerceAtMost(savedDuration)
+            prefs.edit()
+                .putLong(KEY_LOCKDOWN_DURATION, clampedRemaining)
+                .putLong(KEY_LOCKDOWN_START_ELAPSED, nowElapsed)
+                .putInt(KEY_LOCKDOWN_BOOT_COUNT, currentBootCount)
+                .apply()
+            return clampedRemaining
+        }
+        return 0L
+    }
+
     fun getLockdownRemainingMillis(): Long {
-        if (lockdownType != LockdownType.TIMER) return 0L
-        return (lockdownUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        val type = LockdownType.fromKey(prefs.getString(KEY_LOCKDOWN_TYPE, LockdownType.NONE.key))
+        if (type != LockdownType.TIMER) return 0L
+        return getLockdownRemainingMillisInternal()
     }
 
     fun formatRemainingLockdown(): String {
@@ -235,16 +280,24 @@ class BlockedAppsStore(context: Context) {
             .putString(KEY_LOCKDOWN_TYPE, LockdownType.PIN.key)
             .putString(KEY_LOCKDOWN_PIN_HASH, hashPin(pin))
             .putLong(KEY_LOCKDOWN_UNTIL, 0L)
+            .putLong(KEY_LOCKDOWN_DURATION, 0L)
+            .putLong(KEY_LOCKDOWN_START_ELAPSED, -1L)
+            .putInt(KEY_LOCKDOWN_BOOT_COUNT, -1)
             .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, blockSettings)
             .putBoolean(KEY_MASTER_ENABLED, true)
             .apply()
     }
 
     fun enableTimerLockdown(durationMillis: Long, blockSettings: Boolean) {
-        val until = System.currentTimeMillis() + durationMillis
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val bootCount = getCurrentBootCount()
         prefs.edit()
             .putString(KEY_LOCKDOWN_TYPE, LockdownType.TIMER.key)
-            .putLong(KEY_LOCKDOWN_UNTIL, until)
+            .putLong(KEY_LOCKDOWN_UNTIL, nowWall + durationMillis)
+            .putLong(KEY_LOCKDOWN_DURATION, durationMillis)
+            .putLong(KEY_LOCKDOWN_START_ELAPSED, nowElapsed)
+            .putInt(KEY_LOCKDOWN_BOOT_COUNT, bootCount)
             .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, blockSettings)
             .putBoolean(KEY_MASTER_ENABLED, true)
             .apply()
@@ -265,6 +318,9 @@ class BlockedAppsStore(context: Context) {
         prefs.edit()
             .putString(KEY_LOCKDOWN_TYPE, LockdownType.NONE.key)
             .putLong(KEY_LOCKDOWN_UNTIL, 0L)
+            .putLong(KEY_LOCKDOWN_DURATION, 0L)
+            .putLong(KEY_LOCKDOWN_START_ELAPSED, -1L)
+            .putInt(KEY_LOCKDOWN_BOOT_COUNT, -1)
             .putBoolean(KEY_LOCKDOWN_BLOCK_SETTINGS, false)
             .apply()
     }
@@ -411,9 +467,24 @@ class BlockedAppsStore(context: Context) {
         const val KEY_LOCKDOWN_TYPE = "lockdown_type"
         const val KEY_LOCKDOWN_PIN_HASH = "lockdown_pin_hash"
         const val KEY_LOCKDOWN_UNTIL = "lockdown_until"
+        const val KEY_LOCKDOWN_DURATION = "lockdown_duration"
+        const val KEY_LOCKDOWN_START_ELAPSED = "lockdown_start_elapsed"
+        const val KEY_LOCKDOWN_BOOT_COUNT = "lockdown_boot_count"
         const val KEY_LOCKDOWN_BLOCK_SETTINGS = "lockdown_block_settings"
 
         const val ANDROID_SETTINGS_PACKAGE = "com.android.settings"
+
+        val SETTINGS_PACKAGES: Set<String> = setOf(
+            "com.android.settings",
+            "com.android.settings.intelligence",
+            "com.vivo.settings",
+            "com.vivo.permissionmanager",
+            "com.iqoo.secure",
+            "com.coloros.settings",
+            "com.oplus.settings",
+            "com.android.packageinstaller",
+            "com.google.android.packageinstaller"
+        )
 
         private val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
 

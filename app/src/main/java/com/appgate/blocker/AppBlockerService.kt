@@ -102,7 +102,7 @@ class AppBlockerService : AccessibilityService() {
         if (defaultLauncherPackage != null && pkg == defaultLauncherPackage) return
 
         val lockdownBlocksSettings =
-            pkg == BlockedAppsStore.ANDROID_SETTINGS_PACKAGE &&
+            pkg in BlockedAppsStore.SETTINGS_PACKAGES &&
                 ::store.isInitialized &&
                 store.isLockdownActive() &&
                 store.lockdownBlockSettings
