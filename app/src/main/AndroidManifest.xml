@@ -69,6 +69,24 @@
             android:parentActivityName=".MainActivity" />
 
         <activity
+            android:name=".ModesActivity"
+            android:exported="false"
+            android:label="@string/modes_title"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".ModeEditorActivity"
+            android:exported="false"
+            android:label="@string/mode_editor_title"
+            android:parentActivityName=".ModesActivity" />
+
+        <activity
+            android:name=".WebsiteBlockerActivity"
+            android:exported="false"
+            android:label="@string/web_blocker_title"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
             android:name=".BlockedActivity"
             android:excludeFromRecents="true"
             android:exported="false"
@@ -98,6 +116,20 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keep user-enabled app blocker active against OEM background killing." />
+        </service>
+
+        <service
+            android:name=".WebsiteBlockerVpnService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:stopWithTask="false">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local DNS filtering to block distracting websites without external VPN servers." />
         </service>
 
         <receiver

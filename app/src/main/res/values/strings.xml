@@ -106,6 +106,48 @@
     <string name="blocked_screen_message">%1$s is blocked by AppGate.</string>
     <string name="go_home">Go to Home Screen</string>
 
+    <string name="modes_title">Focus Modes</string>
+    <string name="modes_subtitle">Switch between Study Mode, Bedtime Mode, or create your own custom Whitelist / Blacklist mode.</string>
+    <string name="modes_add_custom">+ Add Custom Mode</string>
+    <string name="modes_none_active">No mode active</string>
+    <string name="modes_manage_btn">Manage Modes</string>
+    <string name="modes_active_badge">ACTIVE</string>
+    <string name="modes_whitelist_badge">ALLOWED ONLY</string>
+    <string name="modes_blacklist_badge">BLOCK LIST</string>
+    <string name="modes_activate">Activate</string>
+    <string name="modes_deactivate">Turn Off</string>
+    <string name="modes_apps_count">%1$d app(s)</string>
+    <string name="modes_built_in_safe">Calls, alarm, keyboard &amp; launcher stay allowed in Allowed Only mode.</string>
+
+    <string name="mode_editor_title">Edit Mode</string>
+    <string name="mode_name_hint">Mode name (e.g. Work Mode)</string>
+    <string name="mode_type_whitelist">Allowed Only (Whitelist)</string>
+    <string name="mode_type_blacklist">Block List (Blacklist)</string>
+    <string name="mode_block_websites">Also enable Website Blocker in this mode</string>
+    <string name="mode_save">Save Mode</string>
+    <string name="mode_delete">Delete Mode</string>
+    <string name="mode_name_required">Enter a mode name</string>
+    <string name="mode_saved_toast">Mode saved</string>
+    <string name="mode_activated_toast">%1$s activated</string>
+    <string name="mode_deactivated_toast">Focus Mode turned off</string>
+
+    <string name="web_blocker_title">Website Blocker</string>
+    <string name="web_blocker_subtitle">100% local DNS filter — no API or external VPN server.</string>
+    <string name="web_blocker_enable">Block websites (Local DNS VPN)</string>
+    <string name="web_blocker_on_sub">Blocking %1$d distracting domain(s) locally</string>
+    <string name="web_blocker_off_sub">Tap to block social media &amp; custom sites</string>
+    <string name="web_blocker_open_btn">Website Blocker</string>
+    <string name="web_blocker_note">Note: Runs completely on your phone via a local DNS VPN. If a site still opens in Chrome, turn off "Use secure DNS" in Chrome settings.</string>
+    <string name="web_domain_hint">e.g. instagram.com</string>
+    <string name="web_restore_defaults">Restore Default Social Media Sites</string>
+    <string name="web_domains_count">Blocked Domains (%1$d)</string>
+    <string name="web_invalid_domain">Enter a valid domain (e.g. instagram.com)</string>
+    <string name="web_added_domain">Blocked %1$s</string>
+    <string name="web_removed_domain">Removed %1$s</string>
+    <string name="web_already_domain">%1$s is already blocked</string>
+    <string name="web_defaults_restored">Default social media sites restored</string>
+    <string name="web_vpn_denied">VPN permission denied — Website Blocker not started</string>
+
     <string name="error_invalid_package">Enter a valid package name (e.g. com.example.app)</string>
     <string name="error_self_package">You cannot block AppGate itself.</string>
     <string name="error_launcher_package">You cannot block your default launcher.</string>

@@ -33,6 +33,9 @@ class AppBlockerService : AccessibilityService() {
     @Volatile
     private var defaultLauncherPackage: String? = null
 
+    @Volatile
+    private var activeFocusMode: FocusMode? = null
+
     private var lastBlockedPackage: String? = null
     private var lastBlockTimestamp: Long = 0L
     private var lastWindowsCheckTimestamp: Long = 0L
@@ -44,7 +47,7 @@ class AppBlockerService : AccessibilityService() {
     private val scheduleWatchdog = object : Runnable {
         override fun run() {
             val pkg = currentForegroundPackage
-            if (masterEnabled && pkg != null && activeBlockedPackages.contains(pkg)) {
+            if (masterEnabled && pkg != null && (activeFocusMode != null || activeBlockedPackages.contains(pkg))) {
                 try {
                     checkAndBlock(pkg)
                 } catch (_: Throwable) {
@@ -58,7 +61,7 @@ class AppBlockerService : AccessibilityService() {
         if (pkg == SYSTEM_UI_PACKAGE) return
         currentForegroundPackage = pkg
         handler.removeCallbacks(scheduleWatchdog)
-        if (masterEnabled && activeBlockedPackages.contains(pkg)) {
+        if (masterEnabled && (activeFocusMode != null || activeBlockedPackages.contains(pkg))) {
             handler.postDelayed(scheduleWatchdog, SCHEDULE_CHECK_INTERVAL_MS)
         }
     }
@@ -90,6 +93,7 @@ class AppBlockerService : AccessibilityService() {
         blockMode = store.blockMode
         activeBlockedPackages = store.getActiveBlockedPackages()
         appSchedules = store.getAllSchedules()
+        activeFocusMode = store.getActiveFocusMode()
         defaultLauncherPackage = BlockedAppsStore.getDefaultLauncherPackage(this)
     }
 
@@ -138,12 +142,26 @@ class AppBlockerService : AccessibilityService() {
                 store.isLockdownActive() &&
                 store.lockdownBlockSettings
 
-        val shouldBlock = if (lockdownBlocksSettings) {
-            true
-        } else {
-            if (!activeBlockedPackages.contains(pkg)) return
-            val rules = appSchedules[pkg].orEmpty()
-            BlockedAppsStore.shouldBlockByRules(rules, Calendar.getInstance())
+        val focusMode = activeFocusMode
+        val shouldBlock = when {
+            lockdownBlocksSettings -> true
+            focusMode != null && focusMode.type == FocusModeType.WHITELIST -> {
+                if (pkg in BlockedAppsStore.ESSENTIAL_SAFE_PACKAGES) {
+                    false
+                } else if (pkg in BlockedAppsStore.SETTINGS_PACKAGES) {
+                    false
+                } else {
+                    !focusMode.packages.contains(pkg)
+                }
+            }
+            focusMode != null && focusMode.type == FocusModeType.BLACKLIST && focusMode.packages.contains(pkg) -> {
+                true
+            }
+            activeBlockedPackages.contains(pkg) -> {
+                val rules = appSchedules[pkg].orEmpty()
+                BlockedAppsStore.shouldBlockByRules(rules, Calendar.getInstance())
+            }
+            else -> false
         }
 
         if (!shouldBlock) return

@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
             KeepAliveService.stop(this)
         }
         updateServiceStatus()
+        updateModesAndWebUI()
         updateLockdownUI()
         refreshBlockedList()
     }
@@ -327,6 +328,19 @@ class MainActivity : AppCompatActivity() {
         } else {
             setLauncherIconHidden(false)
         }
+    }
+
+    private fun updateModesAndWebUI() {
+        val activeMode = store.getActiveFocusMode()
+        val webOn = store.isWebsiteBlockerEnabled
+        val modePart = if (activeMode != null) {
+            val typeLabel = if (activeMode.type == FocusModeType.WHITELIST) "Allowed Only" else "Block List"
+            "Active: ${activeMode.name} ($typeLabel)"
+        } else {
+            getString(R.string.modes_none_active)
+        }
+        val webPart = if (webOn) "Web Blocker: ON (${store.getBlockedDomains().size} sites)" else "Web Blocker: OFF"
+        binding.tvModesStatus.text = "$modePart  •  $webPart"
     }
 
     private fun updateProtectionUI() {

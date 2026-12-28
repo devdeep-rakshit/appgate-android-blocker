@@ -169,6 +169,60 @@ data class TimeWindowRule(
     }
 }
 
+enum class FocusModeType(val key: String) {
+    WHITELIST("whitelist"),
+    BLACKLIST("blacklist");
+
+    companion object {
+        fun fromKey(key: String?): FocusModeType {
+            return entries.firstOrNull { it.key == key } ?: WHITELIST
+        }
+    }
+}
+
+data class FocusMode(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val type: FocusModeType,
+    val packages: Set<String> = emptySet(),
+    val isBuiltIn: Boolean = false,
+    val blockWebsites: Boolean = false
+) {
+    fun toJson(): JSONObject {
+        val pkgArr = JSONArray()
+        packages.sorted().forEach { pkgArr.put(it) }
+        return JSONObject().apply {
+            put("id", id)
+            put("name", name)
+            put("type", type.key)
+            put("packages", pkgArr)
+            put("isBuiltIn", isBuiltIn)
+            put("blockWebsites", blockWebsites)
+        }
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): FocusMode {
+            val pkgs = mutableSetOf<String>()
+            val pkgArr = obj.optJSONArray("packages")
+            if (pkgArr != null) {
+                for (i in 0 until pkgArr.length()) {
+                    val p = pkgArr.optString(i).trim()
+                    if (p.isNotEmpty()) pkgs.add(p)
+                }
+            }
+            return FocusMode(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                name = obj.optString("name", "Custom Mode"),
+                type = FocusModeType.fromKey(obj.optString("type")),
+                packages = pkgs,
+                isBuiltIn = obj.optBoolean("isBuiltIn", false),
+                blockWebsites = obj.optBoolean("blockWebsites", false)
+            )
+        }
+    }
+}
+
 class BlockedAppsStore(context: Context) {
 
     private val appContext = context.applicationContext
@@ -455,6 +509,116 @@ class BlockedAppsStore(context: Context) {
         saveRulesForPackage(packageName, updated)
     }
 
+    // --- Focus Modes (Study, Bedtime, Custom) ---
+
+    var activeFocusModeId: String?
+        get() = prefs.getString(KEY_ACTIVE_FOCUS_MODE_ID, null)?.takeIf { it.isNotEmpty() }
+        set(value) {
+            prefs.edit().putString(KEY_ACTIVE_FOCUS_MODE_ID, value.orEmpty()).apply()
+        }
+
+    fun getFocusModes(): List<FocusMode> {
+        val raw = prefs.getString(KEY_FOCUS_MODES_JSON, null)
+        if (raw.isNullOrBlank()) {
+            val defaults = defaultFocusModes()
+            saveFocusModes(defaults)
+            return defaults
+        }
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<FocusMode>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                list.add(FocusMode.fromJson(obj))
+            }
+            if (list.isEmpty()) {
+                val defaults = defaultFocusModes()
+                saveFocusModes(defaults)
+                defaults
+            } else {
+                list
+            }
+        } catch (_: Exception) {
+            val defaults = defaultFocusModes()
+            saveFocusModes(defaults)
+            defaults
+        }
+    }
+
+    fun saveFocusModes(modes: List<FocusMode>) {
+        val arr = JSONArray()
+        modes.forEach { arr.put(it.toJson()) }
+        prefs.edit().putString(KEY_FOCUS_MODES_JSON, arr.toString()).apply()
+    }
+
+    fun getFocusModeById(id: String?): FocusMode? {
+        if (id.isNullOrEmpty()) return null
+        return getFocusModes().firstOrNull { it.id == id }
+    }
+
+    fun getActiveFocusMode(): FocusMode? {
+        return getFocusModeById(activeFocusModeId)
+    }
+
+    fun upsertFocusMode(mode: FocusMode) {
+        val list = getFocusModes().toMutableList()
+        val idx = list.indexOfFirst { it.id == mode.id }
+        if (idx >= 0) {
+            list[idx] = mode
+        } else {
+            list.add(mode)
+        }
+        saveFocusModes(list)
+    }
+
+    fun deleteFocusMode(modeId: String) {
+        val list = getFocusModes().filterNot { it.id == modeId && !it.isBuiltIn }
+        saveFocusModes(list)
+        if (activeFocusModeId == modeId) {
+            activeFocusModeId = null
+        }
+    }
+
+    // --- Website Blocker (Local DNS VPN) ---
+
+    var isWebsiteBlockerEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WEBSITE_BLOCKER_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_WEBSITE_BLOCKER_ENABLED, value).apply()
+        }
+
+    fun getBlockedDomains(): Set<String> {
+        if (!prefs.contains(KEY_BLOCKED_DOMAINS)) {
+            val defaults = DEFAULT_BLOCKED_DOMAINS
+            prefs.edit().putStringSet(KEY_BLOCKED_DOMAINS, defaults).apply()
+            return defaults
+        }
+        return prefs.getStringSet(KEY_BLOCKED_DOMAINS, emptySet())?.toSet() ?: emptySet()
+    }
+
+    fun addBlockedDomain(rawDomain: String): String? {
+        val domain = normalizeDomain(rawDomain) ?: return null
+        val updated = getBlockedDomains().toMutableSet()
+        return if (updated.add(domain)) {
+            prefs.edit().putStringSet(KEY_BLOCKED_DOMAINS, updated).apply()
+            domain
+        } else {
+            null
+        }
+    }
+
+    fun removeBlockedDomain(domain: String) {
+        val updated = getBlockedDomains().toMutableSet()
+        updated.remove(domain)
+        prefs.edit().putStringSet(KEY_BLOCKED_DOMAINS, updated).apply()
+    }
+
+    fun restoreDefaultBlockedDomains() {
+        val updated = getBlockedDomains().toMutableSet()
+        updated.addAll(DEFAULT_BLOCKED_DOMAINS)
+        prefs.edit().putStringSet(KEY_BLOCKED_DOMAINS, updated).apply()
+    }
+
     companion object {
         const val PREFS_NAME = "appgate_prefs"
         const val KEY_MASTER_ENABLED = "master_enabled"
@@ -463,6 +627,12 @@ class BlockedAppsStore(context: Context) {
         const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         const val KEY_PAUSED_PACKAGES = "paused_packages"
         const val KEY_APP_SCHEDULES = "app_schedules_json"
+
+        const val KEY_FOCUS_MODES_JSON = "focus_modes_json"
+        const val KEY_ACTIVE_FOCUS_MODE_ID = "active_focus_mode_id"
+
+        const val KEY_WEBSITE_BLOCKER_ENABLED = "website_blocker_enabled"
+        const val KEY_BLOCKED_DOMAINS = "blocked_domains"
 
         const val KEY_LOCKDOWN_TYPE = "lockdown_type"
         const val KEY_LOCKDOWN_PIN_HASH = "lockdown_pin_hash"
@@ -473,6 +643,9 @@ class BlockedAppsStore(context: Context) {
         const val KEY_LOCKDOWN_BLOCK_SETTINGS = "lockdown_block_settings"
 
         const val ANDROID_SETTINGS_PACKAGE = "com.android.settings"
+
+        const val MODE_ID_STUDY = "study"
+        const val MODE_ID_BEDTIME = "bedtime"
 
         val SETTINGS_PACKAGES: Set<String> = setOf(
             "com.android.settings",
@@ -486,7 +659,82 @@ class BlockedAppsStore(context: Context) {
             "com.google.android.packageinstaller"
         )
 
+        // Never blocked by Whitelist Focus Modes (so phone calls, emergency & keyboards keep working)
+        val ESSENTIAL_SAFE_PACKAGES: Set<String> = setOf(
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.android.incallui",
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.vivo.dialer",
+            "com.android.emergency",
+            "com.android.contacts",
+            "com.google.android.contacts",
+            "com.android.deskclock",
+            "com.google.android.deskclock",
+            "com.vivo.alarmclock",
+            "com.google.android.inputmethod.latin",
+            "com.vivo.keyboard",
+            "com.touchtype.swiftkey",
+            "com.samsung.android.honeyboard",
+            "com.android.systemui"
+        )
+
+        val DEFAULT_BLOCKED_DOMAINS: Set<String> = setOf(
+            "instagram.com",
+            "facebook.com",
+            "tiktok.com",
+            "twitter.com",
+            "x.com",
+            "reddit.com",
+            "youtube.com",
+            "snapchat.com",
+            "pinterest.com",
+            "threads.net",
+            "netflix.com",
+            "twitch.tv"
+        )
+
         private val PACKAGE_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$")
+        private val DOMAIN_REGEX = Regex("^([a-z0-9-]+\\.)+[a-z]{2,}$")
+
+        fun defaultFocusModes(): List<FocusMode> {
+            return listOf(
+                FocusMode(
+                    id = MODE_ID_STUDY,
+                    name = "Study Mode",
+                    type = FocusModeType.WHITELIST,
+                    packages = emptySet(),
+                    isBuiltIn = true,
+                    blockWebsites = true
+                ),
+                FocusMode(
+                    id = MODE_ID_BEDTIME,
+                    name = "Bedtime Mode",
+                    type = FocusModeType.WHITELIST,
+                    packages = emptySet(),
+                    isBuiltIn = true,
+                    blockWebsites = true
+                )
+            )
+        }
+
+        fun normalizeDomain(raw: String): String? {
+            var d = raw.trim().lowercase(Locale.ROOT)
+            d = d.removePrefix("https://").removePrefix("http://")
+            d = d.substringBefore("/").substringBefore("?").substringBefore("#").substringBefore(":")
+            d = d.removePrefix("www.").removePrefix("*.")
+            d = d.trim('.')
+            return if (DOMAIN_REGEX.matches(d)) d else null
+        }
+
+        fun isDomainBlocked(queryDomain: String, blockedDomains: Set<String>): Boolean {
+            val clean = queryDomain.trim().trimEnd('.').lowercase(Locale.ROOT)
+            if (clean.isEmpty()) return false
+            return blockedDomains.any { blocked ->
+                clean == blocked || clean.endsWith(".$blocked")
+            }
+        }
 
         fun isValidPackageName(name: String): Boolean {
             return PACKAGE_REGEX.matches(name.trim())

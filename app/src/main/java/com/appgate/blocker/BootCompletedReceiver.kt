@@ -13,6 +13,9 @@ class BootCompletedReceiver : BroadcastReceiver() {
             if (store.isMasterEnabled) {
                 KeepAliveService.start(context)
             }
+            if (store.isWebsiteBlockerEnabled) {
+                WebsiteBlockerVpnService.start(context)
+            }
         }
     }
 }
