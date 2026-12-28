@@ -1,5 +1,6 @@
 package com.appgate.blocker
 
+import android.app.TimePickerDialog
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -12,14 +13,19 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appgate.blocker.databinding.ActivityModeEditorBinding
+import com.appgate.blocker.databinding.DialogAddScheduleRuleBinding
 import com.appgate.blocker.databinding.ItemInstalledAppBinding
+import com.appgate.blocker.databinding.ItemScheduleRuleBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 import java.util.UUID
 
 class ModeEditorActivity : AppCompatActivity() {
@@ -30,6 +36,7 @@ class ModeEditorActivity : AppCompatActivity() {
 
     private var existingMode: FocusMode? = null
     private var selectedPackages: MutableSet<String> = mutableSetOf()
+    private var scheduleRules: MutableList<TimeWindowRule> = mutableListOf()
     private var allApps: List<AppEntry> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,13 +58,21 @@ class ModeEditorActivity : AppCompatActivity() {
                 binding.chipWhitelist.isChecked = true
             }
             binding.switchBlockWebsites.isChecked = mode.blockWebsites
+            binding.switchScheduleEnabled.isChecked = mode.scheduleEnabled
+            scheduleRules = mode.scheduleRules.toMutableList()
             selectedPackages = mode.packages.toMutableSet()
             binding.btnDeleteMode.visibility = if (mode.isBuiltIn) View.GONE else View.VISIBLE
         } ?: run {
             binding.toolbar.title = "New Custom Mode"
             binding.chipWhitelist.isChecked = true
             binding.switchBlockWebsites.isChecked = false
+            binding.switchScheduleEnabled.isChecked = false
             binding.btnDeleteMode.visibility = View.GONE
+        }
+
+        renderScheduleRules()
+        binding.btnAddModeRule.setOnClickListener {
+            showAddRuleDialog()
         }
 
         adapter = SelectAppsAdapter { pkg, selected ->
@@ -90,6 +105,123 @@ class ModeEditorActivity : AppCompatActivity() {
         loadApps()
     }
 
+    private fun renderScheduleRules() {
+        val container = binding.layoutScheduleRules
+        container.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        scheduleRules.sortedWith(compareBy({ it.startMinutes }, { it.endMinutes })).forEach { rule ->
+            val itemBinding = ItemScheduleRuleBinding.inflate(inflater, container, false)
+            if (rule.type == ScheduleRuleType.ALLOW) {
+                itemBinding.tvRuleBadge.setText(R.string.schedule_rule_allow)
+                itemBinding.tvRuleBadge.setTextColor(ContextCompat.getColor(this, R.color.badge_allow_text))
+                itemBinding.tvRuleBadge.setBackgroundColor(ContextCompat.getColor(this, R.color.badge_allow_bg))
+            } else {
+                itemBinding.tvRuleBadge.setText(R.string.schedule_rule_block)
+                itemBinding.tvRuleBadge.setTextColor(ContextCompat.getColor(this, R.color.badge_block_text))
+                itemBinding.tvRuleBadge.setBackgroundColor(ContextCompat.getColor(this, R.color.badge_block_bg))
+            }
+            itemBinding.tvTimeRange.text = rule.formatTimeRange()
+            itemBinding.tvDaysSummary.text = rule.formatDaysSummary()
+            itemBinding.switchRuleEnabled.isChecked = rule.enabled
+            itemBinding.switchRuleEnabled.setOnCheckedChangeListener { _, isChecked ->
+                val idx = scheduleRules.indexOfFirst { it.id == rule.id }
+                if (idx >= 0) {
+                    scheduleRules[idx] = scheduleRules[idx].copy(enabled = isChecked)
+                }
+            }
+            itemBinding.btnDeleteRule.setOnClickListener {
+                scheduleRules.removeAll { it.id == rule.id }
+                renderScheduleRules()
+            }
+            container.addView(itemBinding.root)
+        }
+    }
+
+    private fun showAddRuleDialog() {
+        val dialogBinding = DialogAddScheduleRuleBinding.inflate(layoutInflater)
+        var startMinutes = 12 * 60
+        var endMinutes = 13 * 60
+
+        fun updateTimeButtons() {
+            dialogBinding.btnStartTime.text =
+                "${getString(R.string.schedule_start_time)}: ${TimeWindowRule.formatMinutes(startMinutes)}"
+            dialogBinding.btnEndTime.text =
+                "${getString(R.string.schedule_end_time)}: ${TimeWindowRule.formatMinutes(endMinutes)}"
+        }
+        updateTimeButtons()
+
+        dialogBinding.btnStartTime.setOnClickListener {
+            TimePickerDialog(
+                this,
+                { _, hour, minute ->
+                    startMinutes = hour * 60 + minute
+                    updateTimeButtons()
+                },
+                startMinutes / 60,
+                startMinutes % 60,
+                true
+            ).show()
+        }
+
+        dialogBinding.btnEndTime.setOnClickListener {
+            TimePickerDialog(
+                this,
+                { _, hour, minute ->
+                    endMinutes = hour * 60 + minute
+                    updateTimeButtons()
+                },
+                endMinutes / 60,
+                endMinutes % 60,
+                true
+            ).show()
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.schedule_add_rule)
+            .setView(dialogBinding.root)
+            .setNegativeButton(R.string.schedule_cancel, null)
+            .setPositiveButton(R.string.schedule_save, null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val days = mutableSetOf<Int>()
+                if (dialogBinding.chipMon.isChecked) days.add(Calendar.MONDAY)
+                if (dialogBinding.chipTue.isChecked) days.add(Calendar.TUESDAY)
+                if (dialogBinding.chipWed.isChecked) days.add(Calendar.WEDNESDAY)
+                if (dialogBinding.chipThu.isChecked) days.add(Calendar.THURSDAY)
+                if (dialogBinding.chipFri.isChecked) days.add(Calendar.FRIDAY)
+                if (dialogBinding.chipSat.isChecked) days.add(Calendar.SATURDAY)
+                if (dialogBinding.chipSun.isChecked) days.add(Calendar.SUNDAY)
+
+                if (days.isEmpty()) {
+                    Toast.makeText(this, R.string.schedule_select_day, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+
+                val type = if (dialogBinding.chipRuleAllow.isChecked) {
+                    ScheduleRuleType.ALLOW
+                } else {
+                    ScheduleRuleType.BLOCK
+                }
+
+                scheduleRules.add(
+                    TimeWindowRule(
+                        type = type,
+                        startMinutes = startMinutes,
+                        endMinutes = endMinutes,
+                        days = days,
+                        enabled = true
+                    )
+                )
+                binding.switchScheduleEnabled.isChecked = true
+                renderScheduleRules()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun saveMode() {
         val name = binding.etModeName.text?.toString()?.trim().orEmpty()
         if (name.isEmpty()) {
@@ -107,7 +239,9 @@ class ModeEditorActivity : AppCompatActivity() {
             type = type,
             packages = selectedPackages.toSet(),
             isBuiltIn = existingMode?.isBuiltIn ?: false,
-            blockWebsites = binding.switchBlockWebsites.isChecked
+            blockWebsites = binding.switchBlockWebsites.isChecked,
+            scheduleEnabled = binding.switchScheduleEnabled.isChecked,
+            scheduleRules = scheduleRules.toList()
         )
         store.upsertFocusMode(updated)
         Toast.makeText(this, R.string.mode_saved_toast, Toast.LENGTH_SHORT).show()

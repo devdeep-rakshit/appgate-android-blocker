@@ -157,6 +157,20 @@ class ModesActivity : AppCompatActivity() {
                 tvAppsCount.text = ctx.getString(R.string.modes_apps_count, mode.packages.size)
                 tvWebFlag.visibility = if (mode.blockWebsites) View.VISIBLE else View.GONE
 
+                val activeRuleCount = mode.scheduleRules.count { it.enabled }
+                if (activeRuleCount > 0) {
+                    val stateLabel = if (mode.scheduleEnabled) "Auto-Schedule ON" else "Schedule OFF"
+                    val summary = mode.scheduleRules.filter { it.enabled }
+                        .joinToString(", ") {
+                            val tag = if (it.type == ScheduleRuleType.ALLOW) "Allow" else "Block"
+                            "$tag ${it.formatTimeRange()}"
+                        }
+                    tvScheduleSummary.text = "$stateLabel • $summary"
+                    tvScheduleSummary.visibility = View.VISIBLE
+                } else {
+                    tvScheduleSummary.visibility = View.GONE
+                }
+
                 cardMode.strokeColor = ContextCompat.getColor(
                     ctx,
                     if (isActive) R.color.primary else R.color.surface_stroke

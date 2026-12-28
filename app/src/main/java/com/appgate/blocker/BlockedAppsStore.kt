@@ -186,11 +186,29 @@ data class FocusMode(
     val type: FocusModeType,
     val packages: Set<String> = emptySet(),
     val isBuiltIn: Boolean = false,
-    val blockWebsites: Boolean = false
+    val blockWebsites: Boolean = false,
+    val scheduleEnabled: Boolean = false,
+    val scheduleRules: List<TimeWindowRule> = emptyList()
 ) {
+    /**
+     * Evaluates whether this mode's rules should actively block right now based on its schedule.
+     * - If scheduleRules is empty -> mode is active whenever manually turned on.
+     * - If scheduleRules has active rules -> uses BlockedAppsStore.shouldBlockByRules(rules, now):
+     *     * Only ALLOW rules -> blocked outside those windows, allowed during them.
+     *     * Only BLOCK rules -> blocked during those windows, allowed otherwise.
+     *     * Both -> BLOCK overrides ALLOW; outside both is blocked.
+     */
+    fun shouldEnforceNow(now: Calendar = Calendar.getInstance()): Boolean {
+        val activeRules = scheduleRules.filter { it.enabled }
+        if (activeRules.isEmpty()) return true
+        return BlockedAppsStore.shouldBlockByRules(activeRules, now)
+    }
+
     fun toJson(): JSONObject {
         val pkgArr = JSONArray()
         packages.sorted().forEach { pkgArr.put(it) }
+        val rulesArr = JSONArray()
+        scheduleRules.forEach { rulesArr.put(it.toJson()) }
         return JSONObject().apply {
             put("id", id)
             put("name", name)
@@ -198,6 +216,8 @@ data class FocusMode(
             put("packages", pkgArr)
             put("isBuiltIn", isBuiltIn)
             put("blockWebsites", blockWebsites)
+            put("scheduleEnabled", scheduleEnabled)
+            put("scheduleRules", rulesArr)
         }
     }
 
@@ -211,13 +231,23 @@ data class FocusMode(
                     if (p.isNotEmpty()) pkgs.add(p)
                 }
             }
+            val rules = mutableListOf<TimeWindowRule>()
+            val rulesArr = obj.optJSONArray("scheduleRules")
+            if (rulesArr != null) {
+                for (i in 0 until rulesArr.length()) {
+                    val rObj = rulesArr.optJSONObject(i) ?: continue
+                    rules.add(TimeWindowRule.fromJson(rObj))
+                }
+            }
             return FocusMode(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 name = obj.optString("name", "Custom Mode"),
                 type = FocusModeType.fromKey(obj.optString("type")),
                 packages = pkgs,
                 isBuiltIn = obj.optBoolean("isBuiltIn", false),
-                blockWebsites = obj.optBoolean("blockWebsites", false)
+                blockWebsites = obj.optBoolean("blockWebsites", false),
+                scheduleEnabled = obj.optBoolean("scheduleEnabled", false),
+                scheduleRules = rules
             )
         }
     }
@@ -536,6 +566,15 @@ class BlockedAppsStore(context: Context) {
                 saveFocusModes(defaults)
                 defaults
             } else {
+                var changed = false
+                val existingIds = list.map { it.id }.toSet()
+                defaultFocusModes().forEach { builtIn ->
+                    if (builtIn.id !in existingIds) {
+                        list.add(builtIn)
+                        changed = true
+                    }
+                }
+                if (changed) saveFocusModes(list)
                 list
             }
         } catch (_: Exception) {
@@ -646,6 +685,20 @@ class BlockedAppsStore(context: Context) {
 
         const val MODE_ID_STUDY = "study"
         const val MODE_ID_BEDTIME = "bedtime"
+        const val MODE_ID_SOCIAL_MEDIA = "social_media"
+
+        val DEFAULT_SOCIAL_MEDIA_PACKAGES: Set<String> = setOf(
+            "com.instagram.android",
+            "com.facebook.katana",
+            "com.zhiliaoapp.musically",
+            "com.ss.android.ugc.trill",
+            "com.twitter.android",
+            "com.reddit.frontpage",
+            "com.snapchat.android",
+            "com.pinterest",
+            "com.instagram.barcelona",
+            "com.google.android.youtube"
+        )
 
         val SETTINGS_PACKAGES: Set<String> = setOf(
             "com.android.settings",
@@ -706,7 +759,9 @@ class BlockedAppsStore(context: Context) {
                     type = FocusModeType.WHITELIST,
                     packages = emptySet(),
                     isBuiltIn = true,
-                    blockWebsites = true
+                    blockWebsites = true,
+                    scheduleEnabled = false,
+                    scheduleRules = emptyList()
                 ),
                 FocusMode(
                     id = MODE_ID_BEDTIME,
@@ -714,7 +769,34 @@ class BlockedAppsStore(context: Context) {
                     type = FocusModeType.WHITELIST,
                     packages = emptySet(),
                     isBuiltIn = true,
-                    blockWebsites = true
+                    blockWebsites = true,
+                    scheduleEnabled = false,
+                    scheduleRules = emptyList()
+                ),
+                FocusMode(
+                    id = MODE_ID_SOCIAL_MEDIA,
+                    name = "Social Media Addiction",
+                    type = FocusModeType.BLACKLIST,
+                    packages = DEFAULT_SOCIAL_MEDIA_PACKAGES,
+                    isBuiltIn = true,
+                    blockWebsites = true,
+                    scheduleEnabled = false,
+                    scheduleRules = listOf(
+                        TimeWindowRule(
+                            type = ScheduleRuleType.ALLOW,
+                            startMinutes = 12 * 60,
+                            endMinutes = 13 * 60,
+                            days = TimeWindowRule.ALL_DAYS,
+                            enabled = true
+                        ),
+                        TimeWindowRule(
+                            type = ScheduleRuleType.ALLOW,
+                            startMinutes = 19 * 60,
+                            endMinutes = 20 * 60,
+                            days = TimeWindowRule.ALL_DAYS,
+                            enabled = true
+                        )
+                    )
                 )
             )
         }
