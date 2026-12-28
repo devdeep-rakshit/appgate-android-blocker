@@ -1,6 +1,7 @@
 package com.appgate.blocker
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
@@ -14,7 +15,9 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appgate.blocker.databinding.ActivityModesBinding
+import com.appgate.blocker.databinding.DialogModeLockdownBinding
 import com.appgate.blocker.databinding.ItemFocusModeBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class ModesActivity : AppCompatActivity() {
 
@@ -42,8 +45,9 @@ class ModesActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         adapter = ModesAdapter(
+            store = store,
             onToggleActive = { mode, isActive ->
-                if (store.isLockdownActive()) {
+                if (store.isLockdownActive() || store.isModeLockdownActive(mode)) {
                     Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
                     return@ModesAdapter
                 }
@@ -64,7 +68,7 @@ class ModesActivity : AppCompatActivity() {
                 refreshModes()
             },
             onEdit = { mode ->
-                if (store.isLockdownActive()) {
+                if (store.isLockdownActive() || store.isModeLockdownActive(mode)) {
                     Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
                     return@ModesAdapter
                 }
@@ -72,6 +76,17 @@ class ModesActivity : AppCompatActivity() {
                     putExtra(ModeEditorActivity.EXTRA_MODE_ID, mode.id)
                 }
                 startActivity(intent)
+            },
+            onLock = { mode ->
+                if (store.isModeLockdownActive(mode)) {
+                    Toast.makeText(
+                        this,
+                        "Locked for ${store.formatModeLockdownRemaining(mode)}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@ModesAdapter
+                }
+                showModeLockdownDialog(mode)
             }
         )
 
@@ -92,6 +107,67 @@ class ModesActivity : AppCompatActivity() {
         refreshModes()
     }
 
+    private fun showModeLockdownDialog(mode: FocusMode) {
+        val dialogBinding = DialogModeLockdownBinding.inflate(layoutInflater)
+
+        dialogBinding.chipGroupPresets.setOnCheckedStateChangeListener { _, checkedIds ->
+            when (checkedIds.firstOrNull()) {
+                R.id.chip30m -> {
+                    dialogBinding.etCustomHours.setText("0")
+                    dialogBinding.etCustomMinutes.setText("30")
+                }
+                R.id.chip1h -> {
+                    dialogBinding.etCustomHours.setText("1")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+                R.id.chip2h -> {
+                    dialogBinding.etCustomHours.setText("2")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+                R.id.chip4h -> {
+                    dialogBinding.etCustomHours.setText("4")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+                R.id.chip8h -> {
+                    dialogBinding.etCustomHours.setText("8")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+            }
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Lock ${mode.name}")
+            .setView(dialogBinding.root)
+            .setNegativeButton(R.string.schedule_cancel, null)
+            .setPositiveButton("Start Lockdown", null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val hours = dialogBinding.etCustomHours.text?.toString()?.toLongOrNull() ?: 0L
+                val minutes = dialogBinding.etCustomMinutes.text?.toString()?.toLongOrNull() ?: 0L
+                val totalMinutes = hours * 60L + minutes
+                if (totalMinutes <= 0L) {
+                    Toast.makeText(this, "Enter at least 1 minute", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val durationMs = totalMinutes * 60_000L
+                store.lockFocusMode(mode.id, durationMs)
+                if (mode.blockWebsites) {
+                    ensureVpnStarted()
+                }
+                Toast.makeText(
+                    this,
+                    "${mode.name} locked for ${hours}h ${minutes}m",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshModes()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
     private fun ensureVpnStarted() {
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {
@@ -105,24 +181,26 @@ class ModesActivity : AppCompatActivity() {
     private fun refreshModes() {
         val modes = store.getFocusModes()
         val activeId = store.activeFocusModeId
-        val locked = store.isLockdownActive()
-        binding.btnAddCustomMode.isEnabled = !locked
-        adapter.submitList(modes, activeId, locked)
+        val globalLocked = store.isLockdownActive()
+        binding.btnAddCustomMode.isEnabled = !globalLocked
+        adapter.submitList(modes, activeId, globalLocked)
     }
 
     private class ModesAdapter(
+        private val store: BlockedAppsStore,
         private val onToggleActive: (FocusMode, Boolean) -> Unit,
-        private val onEdit: (FocusMode) -> Unit
+        private val onEdit: (FocusMode) -> Unit,
+        private val onLock: (FocusMode) -> Unit
     ) : RecyclerView.Adapter<ModesAdapter.ViewHolder>() {
 
         private var items: List<FocusMode> = emptyList()
         private var activeId: String? = null
-        private var locked: Boolean = false
+        private var globalLocked: Boolean = false
 
         fun submitList(newItems: List<FocusMode>, currentActiveId: String?, isLocked: Boolean) {
             items = newItems
             activeId = currentActiveId
-            locked = isLocked
+            globalLocked = isLocked
             notifyDataSetChanged()
         }
 
@@ -139,10 +217,17 @@ class ModesActivity : AppCompatActivity() {
             val mode = items[position]
             val ctx = holder.itemView.context
             val isActive = mode.id == activeId
+            val modeLocked = store.isModeLockdownActive(mode)
+            val locked = globalLocked || modeLocked
 
             with(holder.binding) {
                 tvModeName.text = mode.name
-                tvActiveBadge.visibility = if (isActive) View.VISIBLE else View.GONE
+                tvActiveBadge.visibility = if (isActive || modeLocked) View.VISIBLE else View.GONE
+                tvActiveBadge.text = if (modeLocked) {
+                    "LOCKED ${store.formatModeLockdownRemaining(mode)}"
+                } else {
+                    ctx.getString(R.string.modes_active_badge)
+                }
 
                 if (mode.type == FocusModeType.WHITELIST) {
                     tvTypeBadge.setText(R.string.modes_whitelist_badge)
@@ -173,9 +258,13 @@ class ModesActivity : AppCompatActivity() {
 
                 cardMode.strokeColor = ContextCompat.getColor(
                     ctx,
-                    if (isActive) R.color.primary else R.color.surface_stroke
+                    when {
+                        modeLocked -> R.color.status_lock
+                        isActive -> R.color.primary
+                        else -> R.color.surface_stroke
+                    }
                 )
-                cardMode.strokeWidth = if (isActive) 3 else 1
+                cardMode.strokeWidth = if (isActive || modeLocked) 3 else 1
 
                 btnToggleActive.setText(if (isActive) R.string.modes_deactivate else R.string.modes_activate)
                 btnToggleActive.isEnabled = !locked
@@ -186,6 +275,12 @@ class ModesActivity : AppCompatActivity() {
                 btnEditMode.isEnabled = !locked
                 btnEditMode.setOnClickListener {
                     onEdit(mode)
+                }
+
+                btnLockMode.text = if (modeLocked) store.formatModeLockdownRemaining(mode) else "Lock"
+                btnLockMode.isEnabled = !modeLocked && !globalLocked
+                btnLockMode.setOnClickListener {
+                    onLock(mode)
                 }
             }
         }

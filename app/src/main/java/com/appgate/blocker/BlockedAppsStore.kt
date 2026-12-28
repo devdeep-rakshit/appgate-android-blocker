@@ -188,7 +188,11 @@ data class FocusMode(
     val isBuiltIn: Boolean = false,
     val blockWebsites: Boolean = false,
     val scheduleEnabled: Boolean = false,
-    val scheduleRules: List<TimeWindowRule> = emptyList()
+    val scheduleRules: List<TimeWindowRule> = emptyList(),
+    val lockdownUntilMillis: Long = 0L,
+    val lockdownDurationMillis: Long = 0L,
+    val lockdownStartElapsed: Long = -1L,
+    val lockdownBootCount: Int = -1
 ) {
     /**
      * Evaluates whether this mode's rules should actively block right now based on its schedule.
@@ -218,6 +222,10 @@ data class FocusMode(
             put("blockWebsites", blockWebsites)
             put("scheduleEnabled", scheduleEnabled)
             put("scheduleRules", rulesArr)
+            put("lockdownUntilMillis", lockdownUntilMillis)
+            put("lockdownDurationMillis", lockdownDurationMillis)
+            put("lockdownStartElapsed", lockdownStartElapsed)
+            put("lockdownBootCount", lockdownBootCount)
         }
     }
 
@@ -247,7 +255,11 @@ data class FocusMode(
                 isBuiltIn = obj.optBoolean("isBuiltIn", false),
                 blockWebsites = obj.optBoolean("blockWebsites", false),
                 scheduleEnabled = obj.optBoolean("scheduleEnabled", false),
-                scheduleRules = rules
+                scheduleRules = rules,
+                lockdownUntilMillis = obj.optLong("lockdownUntilMillis", 0L),
+                lockdownDurationMillis = obj.optLong("lockdownDurationMillis", 0L),
+                lockdownStartElapsed = obj.optLong("lockdownStartElapsed", -1L),
+                lockdownBootCount = obj.optInt("lockdownBootCount", -1)
             )
         }
     }
@@ -615,6 +627,61 @@ class BlockedAppsStore(context: Context) {
         saveFocusModes(list)
         if (activeFocusModeId == modeId) {
             activeFocusModeId = null
+        }
+    }
+
+    fun lockFocusMode(modeId: String, durationMillis: Long) {
+        val nowWall = System.currentTimeMillis()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val bootCount = getCurrentBootCount()
+        val list = getFocusModes().map { mode ->
+            if (mode.id == modeId) {
+                mode.copy(
+                    lockdownUntilMillis = nowWall + durationMillis,
+                    lockdownDurationMillis = durationMillis,
+                    lockdownStartElapsed = nowElapsed,
+                    lockdownBootCount = bootCount
+                )
+            } else {
+                mode
+            }
+        }
+        saveFocusModes(list)
+        activeFocusModeId = modeId
+        isMasterEnabled = true
+    }
+
+    fun getModeLockdownRemainingMillis(mode: FocusMode): Long {
+        if (mode.lockdownDurationMillis <= 0L || mode.lockdownStartElapsed < 0L) {
+            return 0L
+        }
+        val currentBootCount = getCurrentBootCount()
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val sameBoot = (mode.lockdownBootCount == -1 && nowElapsed >= mode.lockdownStartElapsed) ||
+            (mode.lockdownBootCount != -1 && mode.lockdownBootCount == currentBootCount && nowElapsed >= mode.lockdownStartElapsed)
+
+        if (sameBoot) {
+            val elapsed = (nowElapsed - mode.lockdownStartElapsed).coerceAtLeast(0L)
+            return (mode.lockdownDurationMillis - elapsed).coerceAtLeast(0L)
+        }
+
+        val wallRemaining = (mode.lockdownUntilMillis - System.currentTimeMillis()).coerceAtLeast(0L)
+        return wallRemaining.coerceAtMost(mode.lockdownDurationMillis)
+    }
+
+    fun isModeLockdownActive(mode: FocusMode): Boolean {
+        return getModeLockdownRemainingMillis(mode) > 0L
+    }
+
+    fun formatModeLockdownRemaining(mode: FocusMode): String {
+        val remaining = getModeLockdownRemainingMillis(mode)
+        val totalMinutes = ((remaining + 59_999L) / 60_000L).coerceAtLeast(1L)
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return when {
+            hours > 0 && minutes > 0 -> "${hours}h ${minutes}m"
+            hours > 0 -> "${hours}h"
+            else -> "${minutes}m"
         }
     }
 
