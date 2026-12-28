@@ -78,7 +78,8 @@
             android:name=".ModeEditorActivity"
             android:exported="false"
             android:label="@string/mode_editor_title"
-            android:parentActivityName=".ModesActivity" />
+            android:parentActivityName=".ModesActivity"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".WebsiteBlockerActivity"

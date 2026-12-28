@@ -50,6 +50,8 @@ class ModeEditorActivity : AppCompatActivity() {
         val modeId = intent.getStringExtra(EXTRA_MODE_ID)
         existingMode = store.getFocusModeById(modeId)
 
+        val isStudyMode = existingMode?.id == BlockedAppsStore.MODE_ID_STUDY
+
         existingMode?.let { mode ->
             binding.etModeName.setText(mode.name)
             if (mode.type == FocusModeType.BLACKLIST) {
@@ -64,10 +66,21 @@ class ModeEditorActivity : AppCompatActivity() {
             binding.btnDeleteMode.visibility = if (mode.isBuiltIn) View.GONE else View.VISIBLE
         } ?: run {
             binding.toolbar.title = "New Custom Mode"
-            binding.chipWhitelist.isChecked = true
+            binding.chipBlacklist.isChecked = true
             binding.switchBlockWebsites.isChecked = false
             binding.switchScheduleEnabled.isChecked = false
             binding.btnDeleteMode.visibility = View.GONE
+        }
+
+        // Study Mode uses Whitelist/Blacklist only; Bedtime, Social Media & Custom modes use Schedule only
+        if (isStudyMode) {
+            binding.chipGroupModeType.visibility = View.VISIBLE
+            binding.tvModeTypeHint.visibility = View.VISIBLE
+            binding.layoutScheduleSection.visibility = View.GONE
+        } else {
+            binding.chipGroupModeType.visibility = View.GONE
+            binding.tvModeTypeHint.visibility = View.GONE
+            binding.layoutScheduleSection.visibility = View.VISIBLE
         }
 
         renderScheduleRules()
@@ -241,10 +254,11 @@ class ModeEditorActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.mode_name_required, Toast.LENGTH_SHORT).show()
             return
         }
-        val type = if (binding.chipBlacklist.isChecked) {
-            FocusModeType.BLACKLIST
+        val isStudyMode = existingMode?.id == BlockedAppsStore.MODE_ID_STUDY
+        val type = if (isStudyMode) {
+            if (binding.chipBlacklist.isChecked) FocusModeType.BLACKLIST else FocusModeType.WHITELIST
         } else {
-            FocusModeType.WHITELIST
+            FocusModeType.BLACKLIST
         }
         val updated = FocusMode(
             id = existingMode?.id ?: UUID.randomUUID().toString(),
@@ -253,8 +267,8 @@ class ModeEditorActivity : AppCompatActivity() {
             packages = selectedPackages.toSet(),
             isBuiltIn = existingMode?.isBuiltIn ?: false,
             blockWebsites = binding.switchBlockWebsites.isChecked,
-            scheduleEnabled = binding.switchScheduleEnabled.isChecked,
-            scheduleRules = scheduleRules.toList()
+            scheduleEnabled = if (isStudyMode) false else binding.switchScheduleEnabled.isChecked,
+            scheduleRules = if (isStudyMode) emptyList() else scheduleRules.toList()
         )
         store.upsertFocusMode(updated)
         Toast.makeText(this, R.string.mode_saved_toast, Toast.LENGTH_SHORT).show()
