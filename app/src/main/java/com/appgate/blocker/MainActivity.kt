@@ -119,6 +119,14 @@ class MainActivity : AppCompatActivity() {
             showKeepAliveDialog()
         }
 
+        binding.btnManageModes.setOnClickListener {
+            startActivity(Intent(this, ModesActivity::class.java))
+        }
+
+        binding.btnWebBlocker.setOnClickListener {
+            startActivity(Intent(this, WebsiteBlockerActivity::class.java))
+        }
+
         binding.btnLockdownAction.setOnClickListener {
             when (store.lockdownType) {
                 LockdownType.NONE -> showEnableLockdownDialog()
