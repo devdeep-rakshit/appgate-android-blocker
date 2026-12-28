@@ -5,6 +5,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
@@ -35,6 +37,32 @@ class AppBlockerService : AccessibilityService() {
     private var lastBlockTimestamp: Long = 0L
     private var lastWindowsCheckTimestamp: Long = 0L
 
+    @Volatile
+    private var currentForegroundPackage: String? = null
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val scheduleWatchdog = object : Runnable {
+        override fun run() {
+            val pkg = currentForegroundPackage
+            if (masterEnabled && pkg != null && activeBlockedPackages.contains(pkg)) {
+                try {
+                    checkAndBlock(pkg)
+                } catch (_: Throwable) {
+                }
+                handler.postDelayed(this, SCHEDULE_CHECK_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun updateForegroundPackage(pkg: String) {
+        if (pkg == SYSTEM_UI_PACKAGE) return
+        currentForegroundPackage = pkg
+        handler.removeCallbacks(scheduleWatchdog)
+        if (masterEnabled && activeBlockedPackages.contains(pkg)) {
+            handler.postDelayed(scheduleWatchdog, SCHEDULE_CHECK_INTERVAL_MS)
+        }
+    }
+
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         reloadConfig()
     }
@@ -50,6 +78,7 @@ class AppBlockerService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        handler.removeCallbacks(scheduleWatchdog)
         if (::store.isInitialized) {
             store.prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
         }
@@ -71,6 +100,7 @@ class AppBlockerService : AccessibilityService() {
             when (event.eventType) {
                 AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                     val pkg = event.packageName?.toString() ?: return
+                    updateForegroundPackage(pkg)
                     checkAndBlock(pkg)
                 }
                 AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
@@ -87,6 +117,7 @@ class AppBlockerService : AccessibilityService() {
                         root?.recycle()
                     }
                     if (activeWindowPkg != null) {
+                        updateForegroundPackage(activeWindowPkg)
                         checkAndBlock(activeWindowPkg)
                     }
                 }
@@ -158,6 +189,7 @@ class AppBlockerService : AccessibilityService() {
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val BLOCK_COOLDOWN_MS = 350L
         private const val WINDOWS_CHECK_THROTTLE_MS = 400L
+        private const val SCHEDULE_CHECK_INTERVAL_MS = 5_000L
 
         fun isServiceEnabled(context: Context): Boolean {
             val expected = ComponentName(context, AppBlockerService::class.java)
