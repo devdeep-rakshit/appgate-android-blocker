@@ -81,6 +81,19 @@ class ModeEditorActivity : AppCompatActivity() {
         binding.rvApps.layoutManager = LinearLayoutManager(this)
         binding.rvApps.adapter = adapter
 
+        binding.btnAddCustomPackage.setOnClickListener {
+            addCustomPackage()
+        }
+
+        binding.etCustomPackage.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                addCustomPackage()
+                true
+            } else {
+                false
+            }
+        }
+
         binding.etSearchApps.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
