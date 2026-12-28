@@ -248,6 +248,37 @@ class ModeEditorActivity : AppCompatActivity() {
         finish()
     }
 
+    private fun addCustomPackage() {
+        val pkg = binding.etCustomPackage.text?.toString()?.trim().orEmpty()
+        if (!BlockedAppsStore.isValidPackageName(pkg)) {
+            Toast.makeText(this, R.string.error_invalid_package, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (pkg == packageName) {
+            Toast.makeText(this, R.string.error_self_package, Toast.LENGTH_SHORT).show()
+            return
+        }
+        selectedPackages.add(pkg)
+
+        if (allApps.none { it.packageName == pkg }) {
+            val pm = packageManager
+            val appInfo = try {
+                pm.getApplicationInfo(pkg, 0)
+            } catch (_: PackageManager.NameNotFoundException) {
+                null
+            }
+            val label = appInfo?.let { pm.getApplicationLabel(it).toString() }
+                ?: getString(R.string.not_installed)
+            val icon = appInfo?.let { pm.getApplicationIcon(it) }
+                ?: ContextCompat.getDrawable(this, R.drawable.ic_app_placeholder)!!
+            allApps = listOf(AppEntry(pkg, label, icon)) + allApps
+        }
+
+        binding.etCustomPackage.text?.clear()
+        applyFilter()
+        Toast.makeText(this, getString(R.string.added_package, pkg), Toast.LENGTH_SHORT).show()
+    }
+
     private fun loadApps() {
         binding.progressLoading.visibility = View.VISIBLE
         binding.rvApps.visibility = View.GONE
@@ -262,7 +293,7 @@ class ModeEditorActivity : AppCompatActivity() {
                     pm.getInstalledApplications(0)
                 }
 
-                packages
+                val entries = packages
                     .filter { it.packageName != packageName }
                     .filter { info ->
                         val isLaunchable = pm.getLaunchIntentForPackage(info.packageName) != null
@@ -277,10 +308,19 @@ class ModeEditorActivity : AppCompatActivity() {
                             icon = pm.getApplicationIcon(info)
                         )
                     }
-                    .sortedWith(
-                        compareByDescending<AppEntry> { it.packageName in selectedPackages }
-                            .thenBy { it.label.lowercase() }
-                    )
+                    .toMutableList()
+
+                // Keep custom/uninstalled packages visible if already saved in this mode
+                val existingPkgs = entries.map { it.packageName }.toSet()
+                val fallbackIcon = ContextCompat.getDrawable(this@ModeEditorActivity, R.drawable.ic_app_placeholder)!!
+                selectedPackages.filter { it !in existingPkgs }.forEach { pkg ->
+                    entries.add(AppEntry(pkg, getString(R.string.not_installed), fallbackIcon))
+                }
+
+                entries.sortedWith(
+                    compareByDescending<AppEntry> { it.packageName in selectedPackages }
+                        .thenBy { it.label.lowercase() }
+                )
             }
 
             allApps = loaded
