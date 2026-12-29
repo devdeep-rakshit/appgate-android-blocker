@@ -673,6 +673,18 @@ class BlockedAppsStore(context: Context) {
         return getModeLockdownRemainingMillis(mode) > 0L
     }
 
+    fun isModeAutoLocked(mode: FocusMode, now: Calendar = Calendar.getInstance()): Boolean {
+        return mode.scheduleEnabled && mode.scheduleRules.any { it.enabled } && mode.shouldEnforceNow(now)
+    }
+
+    fun hasAnyLockedFocusMode(): Boolean {
+        return getFocusModes().any { isModeLockdownActive(it) || isModeAutoLocked(it) }
+    }
+
+    fun isProtectionLocked(): Boolean {
+        return isLockdownActive() || hasAnyLockedFocusMode()
+    }
+
     fun formatModeLockdownRemaining(mode: FocusMode): String {
         val remaining = getModeLockdownRemainingMillis(mode)
         val totalMinutes = ((remaining + 59_999L) / 60_000L).coerceAtLeast(1L)

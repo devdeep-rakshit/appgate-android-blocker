@@ -47,7 +47,7 @@ class ModesActivity : AppCompatActivity() {
         adapter = ModesAdapter(
             store = store,
             onToggleActive = { mode, isActive ->
-                if (store.isLockdownActive() || store.isModeLockdownActive(mode)) {
+                if (store.isLockdownActive() || store.isModeLockdownActive(mode) || isModeAutoLocked(mode)) {
                     Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
                     return@ModesAdapter
                 }
@@ -68,7 +68,7 @@ class ModesActivity : AppCompatActivity() {
                 refreshModes()
             },
             onEdit = { mode ->
-                if (store.isLockdownActive() || store.isModeLockdownActive(mode)) {
+                if (store.isLockdownActive() || store.isModeLockdownActive(mode) || isModeAutoLocked(mode)) {
                     Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
                     return@ModesAdapter
                 }
@@ -132,6 +132,18 @@ class ModesActivity : AppCompatActivity() {
                     dialogBinding.etCustomHours.setText("8")
                     dialogBinding.etCustomMinutes.setText("0")
                 }
+                R.id.chip1d -> {
+                    dialogBinding.etCustomHours.setText("24")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+                R.id.chip3d -> {
+                    dialogBinding.etCustomHours.setText("72")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
+                R.id.chip7d -> {
+                    dialogBinding.etCustomHours.setText("168")
+                    dialogBinding.etCustomMinutes.setText("0")
+                }
             }
         }
 
@@ -186,6 +198,9 @@ class ModesActivity : AppCompatActivity() {
         adapter.submitList(modes, activeId, globalLocked)
     }
 
+    private fun isModeAutoLocked(mode: FocusMode): Boolean =
+        mode.scheduleEnabled && mode.scheduleRules.any { it.enabled } && mode.shouldEnforceNow()
+
     private class ModesAdapter(
         private val store: BlockedAppsStore,
         private val onToggleActive: (FocusMode, Boolean) -> Unit,
@@ -218,15 +233,16 @@ class ModesActivity : AppCompatActivity() {
             val ctx = holder.itemView.context
             val isActive = mode.id == activeId
             val modeLocked = store.isModeLockdownActive(mode)
-            val locked = globalLocked || modeLocked
+            val autoLocked = mode.scheduleEnabled && mode.scheduleRules.any { it.enabled } && mode.shouldEnforceNow()
+            val locked = globalLocked || modeLocked || autoLocked
 
             with(holder.binding) {
                 tvModeName.text = mode.name
-                tvActiveBadge.visibility = if (isActive || modeLocked) View.VISIBLE else View.GONE
-                tvActiveBadge.text = if (modeLocked) {
-                    "LOCKED ${store.formatModeLockdownRemaining(mode)}"
-                } else {
-                    ctx.getString(R.string.modes_active_badge)
+                tvActiveBadge.visibility = if (isActive || modeLocked || autoLocked) View.VISIBLE else View.GONE
+                tvActiveBadge.text = when {
+                    modeLocked -> "LOCKED ${store.formatModeLockdownRemaining(mode)}"
+                    autoLocked -> "AUTO-LOCKED"
+                    else -> ctx.getString(R.string.modes_active_badge)
                 }
 
                 if (mode.type == FocusModeType.WHITELIST) {
@@ -259,12 +275,12 @@ class ModesActivity : AppCompatActivity() {
                 cardMode.strokeColor = ContextCompat.getColor(
                     ctx,
                     when {
-                        modeLocked -> R.color.status_lock
+                        modeLocked || autoLocked -> R.color.status_lock
                         isActive -> R.color.primary
                         else -> R.color.surface_stroke
                     }
                 )
-                cardMode.strokeWidth = if (isActive || modeLocked) 3 else 1
+                cardMode.strokeWidth = if (isActive || modeLocked || autoLocked) 3 else 1
 
                 btnToggleActive.setText(if (isActive) R.string.modes_deactivate else R.string.modes_activate)
                 btnToggleActive.isEnabled = !locked

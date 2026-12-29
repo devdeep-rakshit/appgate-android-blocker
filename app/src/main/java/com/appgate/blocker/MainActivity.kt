@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.switchMasterEnabled.isChecked = store.isMasterEnabled
         binding.switchMasterEnabled.setOnCheckedChangeListener { buttonView, isChecked ->
-            if (store.isLockdownActive()) {
+            if (!isChecked && store.isProtectionLocked()) {
                 buttonView.isChecked = true
                 Toast.makeText(this, R.string.lockdown_blocked_toast, Toast.LENGTH_SHORT).show()
                 return@setOnCheckedChangeListener
@@ -457,9 +457,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateLockdownUI() {
         val type = store.lockdownType
         val locked = type != LockdownType.NONE
+        val protectionLocked = store.isProtectionLocked()
 
         binding.switchMasterEnabled.isChecked = store.isMasterEnabled
-        binding.switchMasterEnabled.isEnabled = !locked
+        binding.switchMasterEnabled.isEnabled = !protectionLocked
         binding.etPackageName.isEnabled = !locked
         binding.btnAddPackage.isEnabled = !locked
         binding.chipModeHome.isEnabled = !locked

@@ -37,7 +37,7 @@ class WebsiteBlockerVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val running = AtomicBoolean(false)
     private var readerThread: Thread? = null
-    private val dnsExecutor = Executors.newFixedThreadPool(4)
+    private val dnsExecutor = Executors.newFixedThreadPool(16)
 
     private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == BlockedAppsStore.KEY_BLOCKED_DOMAINS) {
@@ -185,6 +185,9 @@ class WebsiteBlockerVpnService : VpnService() {
         if (dnsLength < 12 || dnsOffset + dnsLength > packet.size) return
 
         val dnsQuery = packet.copyOfRange(dnsOffset, dnsOffset + dnsLength)
+        // Ignore DNS response packets (QR=1) to prevent loops
+        if ((dnsQuery[2].toInt() and 0x80) != 0) return
+
         val queriedDomain = parseDnsQueryDomain(dnsQuery)
 
         if (queriedDomain != null && BlockedAppsStore.isDomainBlocked(queriedDomain, blockedDomains)) {
@@ -210,7 +213,7 @@ class WebsiteBlockerVpnService : VpnService() {
             try {
                 socket = DatagramSocket()
                 protect(socket)
-                socket.soTimeout = 2500
+                socket.soTimeout = 2000
 
                 val addr = InetAddress.getByName(dnsIp)
                 val outPacket = DatagramPacket(query, query.size, addr, 53)
@@ -219,7 +222,9 @@ class WebsiteBlockerVpnService : VpnService() {
                 val recvBuf = ByteArray(4096)
                 val inPacket = DatagramPacket(recvBuf, recvBuf.size)
                 socket.receive(inPacket)
-                return recvBuf.copyOf(inPacket.length)
+                if (inPacket.length >= 12) {
+                    return recvBuf.copyOf(inPacket.length)
+                }
             } catch (_: Exception) {
                 // Try fallback DNS server
             } finally {
@@ -320,11 +325,41 @@ class WebsiteBlockerVpnService : VpnService() {
         buf.putShort(oldDstPort.toShort())
         buf.putShort(oldSrcPort.toShort())
         buf.putShort(udpLen.toShort())
-        buf.putShort(0.toShort()) // Checksum optional for IPv4 UDP
+        buf.putShort(0.toShort()) // UDP checksum placeholder
 
         // DNS payload
         buf.put(dnsPayload)
+
+        // Compute IPv4 UDP checksum with pseudo-header (RFC 768)
+        val udpChecksum = computeUdpChecksum(resp, ipHeaderLen, udpLen)
+        resp[ipHeaderLen + 6] = ((udpChecksum shr 8) and 0xFF).toByte()
+        resp[ipHeaderLen + 7] = (udpChecksum and 0xFF).toByte()
         return resp
+    }
+
+    private fun computeUdpChecksum(packet: ByteArray, ipHeaderLen: Int, udpLen: Int): Int {
+        var sum = 0
+        // Pseudo-header: src IP (4) + dst IP (4) + zero + protocol (17) + UDP length (2)
+        for (i in 12 until 20 step 2) {
+            sum += ((packet[i].toInt() and 0xFF) shl 8) or (packet[i + 1].toInt() and 0xFF)
+        }
+        sum += 17 // Protocol UDP
+        sum += udpLen
+
+        // UDP header + payload
+        var i = 0
+        while (i < udpLen) {
+            val hi = packet[ipHeaderLen + i].toInt() and 0xFF
+            val lo = if (i + 1 < udpLen) packet[ipHeaderLen + i + 1].toInt() and 0xFF else 0
+            sum += (hi shl 8) or lo
+            i += 2
+        }
+
+        while ((sum shr 16) != 0) {
+            sum = (sum and 0xFFFF) + (sum shr 16)
+        }
+        val result = sum.inv() and 0xFFFF
+        return if (result == 0) 0xFFFF else result
     }
 
     private fun computeIpChecksum(header: ByteArray, length: Int): Int {
