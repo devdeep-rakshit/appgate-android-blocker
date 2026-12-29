@@ -93,6 +93,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:noHistory="true"
+            android:resizeableActivity="false"
             android:theme="@style/Theme.AppGate.Blocked" />
 
         <service

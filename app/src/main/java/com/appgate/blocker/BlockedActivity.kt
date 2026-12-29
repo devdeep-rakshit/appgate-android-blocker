@@ -12,6 +12,10 @@ class BlockedActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (isInMultiWindowMode) {
+            goHome()
+            return
+        }
         binding = ActivityBlockedBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -35,6 +39,13 @@ class BlockedActivity : AppCompatActivity() {
                 goHome()
             }
         })
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode)
+        if (isInMultiWindowMode) {
+            goHome()
+        }
     }
 
     private fun goHome() {

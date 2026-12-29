@@ -120,17 +120,24 @@ class AppBlockerService : AccessibilityService() {
                     if (now - lastWindowsCheckTimestamp < WINDOWS_CHECK_THROTTLE_MS) return
                     lastWindowsCheckTimestamp = now
 
-                    val activeWindow = windows
-                        ?.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }
-                    val root = activeWindow?.root
-                    val activeWindowPkg = root?.packageName?.toString()
-                    @Suppress("DEPRECATION")
-                    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
-                        root?.recycle()
-                    }
-                    if (activeWindowPkg != null) {
-                        updateForegroundPackage(activeWindowPkg)
-                        checkAndBlock(activeWindowPkg)
+                    val appWindows = windows
+                        ?.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                        .orEmpty()
+                    for (win in appWindows) {
+                        val root = win.root
+                        val pkg = root?.packageName?.toString()
+                        @Suppress("DEPRECATION")
+                        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                            root?.recycle()
+                        }
+                        if (pkg != null) {
+                            if (win.isActive) {
+                                updateForegroundPackage(pkg)
+                            }
+                            if (checkAndBlock(pkg)) {
+                                break
+                            }
+                        }
                     }
                 }
             }
@@ -151,10 +158,10 @@ class AppBlockerService : AccessibilityService() {
         }
     }
 
-    private fun checkAndBlock(pkg: String) {
+    private fun checkAndBlock(pkg: String): Boolean {
         // Never block AppGate itself, system UI, or the default system launcher
-        if (pkg == packageName || pkg == SYSTEM_UI_PACKAGE) return
-        if (defaultLauncherPackage != null && pkg == defaultLauncherPackage) return
+        if (pkg == packageName || pkg == SYSTEM_UI_PACKAGE) return false
+        if (defaultLauncherPackage != null && pkg == defaultLauncherPackage) return false
 
         val nowCal = Calendar.getInstance()
 
@@ -176,11 +183,11 @@ class AppBlockerService : AccessibilityService() {
             else -> false
         }
 
-        if (!shouldBlock) return
+        if (!shouldBlock) return false
 
         val now = SystemClock.elapsedRealtime()
         if (pkg == lastBlockedPackage && (now - lastBlockTimestamp) < BLOCK_COOLDOWN_MS) {
-            return
+            return true
         }
         lastBlockedPackage = pkg
         lastBlockTimestamp = now
@@ -192,6 +199,9 @@ class AppBlockerService : AccessibilityService() {
                     BlockedAppsStore.openHomeLauncher(this)
                 }
                 BlockMode.BLOCK_SCREEN -> {
+                    // Send the blocked app to background first so it cannot stay accessible
+                    // behind a mini-windowed or floating Block Screen
+                    performGlobalAction(GLOBAL_ACTION_HOME)
                     val intent = Intent(this, BlockedActivity::class.java).apply {
                         addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -209,6 +219,7 @@ class AppBlockerService : AccessibilityService() {
         } catch (_: Throwable) {
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
+        return true
     }
 
     override fun onInterrupt() {
